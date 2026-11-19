@@ -1,16 +1,16 @@
 /**
- * Add and Delete over container substrates, carried over from brushetta (`src/lib/add.ts`, `delete.ts`).
+ * Add and Delete over container substrates.
  * A container holds elements, creates one of a kind it declares, and gives up the ones named.
  * The two instruments know no container: they read what the environment resolved under the pointer,
  * and send commands that every container obeys.
  */
-import type { Instrument } from '../src/instrument';
-import { ABSENT, present } from '../src/machine';
-import type { Machine, Occurrence } from '../src/machine';
-import type { Router } from '../src/routing';
-import { heldSubstrate } from '../src/substrate';
-import type { Addressed, Grip } from '../src/substrate';
-import { opaqueType } from '../src/type';
+import type { Instrument } from './instrument';
+import { ABSENT, present } from './machine';
+import type { Machine, Occurrence } from './machine';
+import type { Router } from './routing';
+import { heldSubstrate } from './substrate';
+import type { Addressed, Grip } from './substrate';
+import { opaqueType } from './type';
 
 /** Where a new element goes: a position in the widget, and a rank among its elements. */
 export type Place = { readonly x: number; readonly y: number; readonly index: number };
@@ -32,7 +32,7 @@ export type ContainerCommand =
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null;
 
-export const COMMAND = opaqueType(
+export const containerCommandType = opaqueType(
   'container command',
   (value): value is ContainerCommand => isObject(value) && (value.kind === 'add' || value.kind === 'remove'),
 );
@@ -57,7 +57,7 @@ export const containerSubstrate = <T>(
     const item = create(command.of, command.place, `${name}-${shelf.made + 1}`);
     return { items: [...shelf.items.slice(0, at), item, ...shelf.items.slice(at)], made: shelf.made + 1 };
   };
-  const held = heldSubstrate(m, router, name, COMMAND, { items: initial, made: 0 }, obey);
+  const held = heldSubstrate(m, router, name, containerCommandType, { items: initial, made: 0 }, obey);
   return { name: held.name, accept: held.accept, items: (): readonly T[] => held.current().items };
 };
 
@@ -96,7 +96,7 @@ const ADD_IDLE: AddAttrs = { phase: 'idle', over: undefined };
  * Add. Over a container that can create something, it shows where the element would go. A press adds at
  * once when the container declares one kind, and asks which when it declares several.
  */
-export const add: Instrument<ContainerInput, AddAttrs, Addressed<Grip<ContainerCommand>>> = {
+export const addInstrument: Instrument<ContainerInput, AddAttrs, Addressed<Grip<ContainerCommand>>> = {
   initial: ADD_IDLE,
   transfer: (input, attrs) => {
     switch (input.kind) {
@@ -149,7 +149,7 @@ const DELETE_IDLE: DeleteAttrs = { phase: 'idle', hovered: undefined };
  * Delete. It marks the element under the pointer, collects the elements swept while pressed,
  * and at the release waits for a confirmation before removing them.
  */
-export const remove: Instrument<ContainerInput, DeleteAttrs, Addressed<Grip<ContainerCommand>>> = {
+export const removeInstrument: Instrument<ContainerInput, DeleteAttrs, Addressed<Grip<ContainerCommand>>> = {
   initial: DELETE_IDLE,
   transfer: (input, attrs) => {
     switch (input.kind) {

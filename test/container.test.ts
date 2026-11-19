@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  COMMAND,
+  containerCommandType,
   NO_MARKS,
-  add,
   addEngaged,
+  addInstrument,
   containerSubstrate,
   deleteEngaged,
   marksOfAdd,
   marksOfDelete,
-  remove,
-} from '../examples/container';
-import type { ContainerInput, Hit, Kind, Place } from '../examples/container';
+  removeInstrument,
+} from '../src/container';
+import type { ContainerInput, Hit, Kind, Place } from '../src/container';
 import { lifecycleViolations } from '../src/instrument';
 import { createMachine } from '../src/machine';
 import type { Channel } from '../src/machine';
@@ -26,7 +26,7 @@ const LAYER_KINDS: readonly Kind[] = [
   { id: 'vector', label: 'Vector' },
 ];
 const VERTEX_KINDS: readonly Kind[] = [{ id: 'vertex', label: 'Vertex' }];
-const GRIPS = gripType(COMMAND);
+const GRIPS = gripType(containerCommandType);
 
 const at = (index: number, x = 0, y = 0): Place => ({ x, y, index });
 
@@ -52,8 +52,8 @@ const setup = () => {
   );
   const adding = m.pushChannel<ContainerInput>('adding');
   const deleting = m.pushChannel<ContainerInput>('deleting');
-  const adder = pickUp(m, 'add', add, GRIPS, from(m, adding), [layers, vertices]);
-  const deleter = pickUp(m, 'delete', remove, GRIPS, from(m, deleting), [layers, vertices]);
+  const adder = pickUp(m, 'add', addInstrument, GRIPS, from(m, adding), [layers, vertices]);
+  const deleter = pickUp(m, 'delete', removeInstrument, GRIPS, from(m, deleting), [layers, vertices]);
   return { m, layers, vertices, adding, deleting, adder, deleter };
 };
 
@@ -275,7 +275,7 @@ describe('putting the instrument down', () => {
     feed(adding, [{ kind: 'choose', of: 'vector' }]);
     expect(layers.items().length).toBe(1);
 
-    const again = pickUp(m, 'add', add, GRIPS, from(m, adding), [layers, vertices]);
+    const again = pickUp(m, 'add', addInstrument, GRIPS, from(m, adding), [layers, vertices]);
     expect(again.attrs()).toEqual({ phase: 'idle', over: undefined });
     feed(adding, [{ kind: 'choose', of: 'vector' }]);
     expect(layers.items().length).toBe(1);
@@ -306,11 +306,11 @@ describe('lifecycle', () => {
   ];
 
   it('lets Add and Delete always begin and always end', () => {
-    expect(lifecycleViolations(add, { inputs, engaged: addEngaged, depth: 4 })).toEqual({
+    expect(lifecycleViolations(addInstrument, { inputs, engaged: addEngaged, depth: 4 })).toEqual({
       cannotEngage: [],
       cannotRelease: [],
     });
-    expect(lifecycleViolations(remove, { inputs, engaged: deleteEngaged, depth: 4 })).toEqual({
+    expect(lifecycleViolations(removeInstrument, { inputs, engaged: deleteEngaged, depth: 4 })).toEqual({
       cannotEngage: [],
       cannotRelease: [],
     });

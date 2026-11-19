@@ -10,7 +10,7 @@ The library is planned in five layers. Only part of the first exists.
 | 2 | Routing from input devices to actions, rebindable at run time | Built: the router (`src/routing.ts`) and a Pointer Events adapter (`src/pointer.ts`); no MIDI or HID adapter yet |
 | 3 | Composition with feedback | Not built as a general construct; a substrate's state is a fold, which is one feedback loop |
 | 4 | Constraints and bidirectional bindings | Not started |
-| 5 | Instrument lifecycle | Built ahead of layers 3 and 4, to validate the stream layer on existing instruments: the instrument contract (`src/instrument.ts`), substrates and pick-up (`src/substrate.ts`) |
+| 5 | Instrument lifecycle | Built ahead of layers 3 and 4, to validate the stream layer on existing instruments: the instrument contract (`src/instrument.ts`), substrates and pick-up (`src/substrate.ts`), and the Add and Delete instruments over containers (`src/container.ts`) |
 
 ## Merges
 
@@ -150,7 +150,7 @@ A **substrate** accepts effects through a port of one of two kinds.
 | What it takes | Changes with a commutative merge | Commands of any type, including a function from state to state |
 | Who may act | Several instruments at once | One instrument at a time, between its `begin` and its `end` |
 | What makes the result defined | Every arrival order gives the same state | The hold excludes a second instrument |
-| Built with | `mergedSubstrate` | `heldSubstrate` |
+| Built with | `mergedSubstrate` | `heldSubstrate`, or `heldPerformer` for a state the machine does not hold |
 
 ### The action law, and where a constraint goes
 
@@ -164,6 +164,8 @@ An instrument sends a held substrate one of four grips: `begin`, `apply` with a 
 - `apply` is obeyed from the holder only. An instrument whose `begin` was refused does not take over when the holder ends.
 - `end` from the holder frees the hold.
 - `once` is a single command with no gesture around it. It is obeyed while nobody else holds.
+
+`heldSubstrate` keeps the state in the machine, as the fold of the commands it obeyed. `heldPerformer` is for a state owned elsewhere and mutated in place, such as an application's document: it follows the same protocol and calls a function exactly once for each command it obeys. A fold with a side effect would run that effect once per consumer of the substrate's states.
 
 A refused `begin` produces nothing on the port. An instrument learns of it only if its environment feeds the substrate's `holder()` back to it as an input. An instrument sends at most one grip per step.
 
@@ -207,13 +209,13 @@ hand.drop();
 
 ### Validation cases
 
-The instruments that existed before the library are re-expressed in `examples/`, with the cases of their original tests carried over.
+The instruments that existed before the library are re-expressed against it, with the cases of their original tests carried over. Displace is in `examples/`; Add and Delete are in the library.
 
 | Case | Source | What it shows |
 |---|---|---|
 | `displaceHeld` on a held slider | `displacement-techniques-sandbox/packages/instrument` | The sandbox's behaviour, bounds included; a second instrument is refused while the first holds |
 | `displaceMerged` on a merged slider | the same gesture, sending differences | Two instruments move one substrate at once, with the same result for every interleaving of their moves |
-| `add` and `remove` on containers | `brushetta/src/lib/add.ts`, `delete.ts` | The same two instruments act on a container of layers and on a container of vertices; their marks (ghost, hovered, pending) are a function of their state |
+| `addInstrument` and `removeInstrument` on containers (`src/container.ts`, part of the library) | `brushetta/src/lib/add.ts`, `delete.ts` | The same two instruments act on a container of layers and on a container of vertices; their marks (ghost, hovered, pending) are a function of their state |
 
 These cases do not cover the DOM or a real device: every test uses synthetic inputs. The sandbox and brushetta still use their own contracts.
 

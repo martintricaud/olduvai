@@ -4,7 +4,7 @@ import { ABSENT, createMachine, present } from '../src/machine';
 import { sum } from '../src/monoid';
 import { createRouter, source } from '../src/routing';
 import { from, map } from '../src/signal';
-import { actionViolations, gripType, heldSubstrate, mergedSubstrate, pickUp } from '../src/substrate';
+import { actionViolations, gripType, heldPerformer, heldSubstrate, mergedSubstrate, pickUp } from '../src/substrate';
 import type { Addressed, Grip } from '../src/substrate';
 import { opaqueType, scalarType, signature } from '../src/type';
 
@@ -187,6 +187,74 @@ describe('a held substrate', () => {
     const hand = m.pushChannel<Grip<string>>('c');
 
     expect(value.accept({ name: 'c', type: other, stream: () => from(m, hand) })).toMatchObject({
+      ok: false,
+      reason: 'type-mismatch',
+    });
+  });
+});
+
+describe('a held performer', () => {
+  /** A target that records the commands it performs, and two instruments' channels. */
+  const performerSetup = () => {
+    const m = createMachine();
+    const TEXT = opaqueType('text command', (value): value is string => typeof value === 'string');
+    const performed: string[] = [];
+    const log = heldPerformer(m, createRouter(m), 'log', TEXT, (command: string) => performed.push(command));
+    const grips = gripType(TEXT);
+    const hands = { a: m.pushChannel<Grip<string>>('a'), b: m.pushChannel<Grip<string>>('b') };
+    const bind = (name: 'a' | 'b') => log.accept({ name, type: grips, stream: () => from(m, hands[name]) });
+    return { m, log, grips, hands, bind, performed };
+  };
+
+  it('performs each obeyed command exactly once, in the step that obeys it', () => {
+    const { hands, bind, performed } = performerSetup();
+    bind('a');
+
+    hands.a.push({ kind: 'once', command: 'x' });
+    expect(performed).toEqual(['x']);
+    hands.a.push(BEGIN);
+    hands.a.push({ kind: 'apply', command: 'y' });
+    hands.a.push(END);
+
+    expect(performed).toEqual(['x', 'y']);
+  });
+
+  it('performs nothing for a command the hold refuses, and reports the holder', () => {
+    const { log, hands, bind, performed } = performerSetup();
+    bind('a');
+    bind('b');
+
+    hands.a.push(BEGIN);
+    hands.b.push({ kind: 'once', command: 'refused' });
+    hands.b.push({ kind: 'apply', command: 'refused too' });
+
+    expect(performed).toEqual([]);
+    expect(log.holder()).toBe('a');
+  });
+
+  it('performs the commands of two instruments that arrive in one step in the order of their names', () => {
+    const run = (order: readonly ('a' | 'b')[]): string[] => {
+      const { m, log, grips, performed } = performerSetup();
+      const shared = m.pushChannel<number>('shared');
+      for (const name of order)
+        log.accept({
+          name,
+          type: grips,
+          stream: () => map(m, (): Grip<string> => ({ kind: 'once', command: name }), from(m, shared)),
+        });
+      shared.push(0);
+      return performed;
+    };
+
+    expect(run(['a', 'b'])).toEqual(['a', 'b']);
+    expect(run(['b', 'a'])).toEqual(['a', 'b']);
+  });
+
+  it('refuses an instrument whose commands have another type', () => {
+    const { m, log } = performerSetup();
+    const hand = m.pushChannel<Grip<number>>('c');
+
+    expect(log.accept({ name: 'c', type: gripType(scalarType), stream: () => from(m, hand) })).toMatchObject({
       ok: false,
       reason: 'type-mismatch',
     });

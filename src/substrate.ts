@@ -1,6 +1,7 @@
 import { run } from './instrument';
 import type { Instrument } from './instrument';
-import type { Machine, Stream } from './machine';
+import { ABSENT, present } from './machine';
+import type { Machine, Occurrence, Stream } from './machine';
 import { bag, equalValues } from './monoid';
 import type { Monoid } from './monoid';
 import { port } from './routing';
@@ -104,21 +105,29 @@ const SAMPLE_BAGS: readonly (readonly Signed<never>[])[] = [
 ];
 
 /**
- * A substrate that obeys one instrument at a time. An instrument takes the hold with `begin` when it is
- * free, and frees it with `end`. `apply` is obeyed from the holder only, so an instrument whose `begin` was
- * refused does not take over when the holder ends. `once` is obeyed while nobody else holds.
- * The commands need no merge: the hold is what excludes concurrent inputs. When grips of several
- * instruments arrive in one step, they are handled in the order of the instruments' names.
- * An instrument sends at most one grip per step.
+ * What one signed grip does to a hold: who holds afterwards, and the command to obey, if one is.
+ * `begin` takes the hold when it is free and `end` from the holder frees it. `apply` is obeyed from the
+ * holder only, so an instrument whose `begin` was refused does not take over when the holder ends.
+ * `once` is obeyed while nobody else holds.
  */
-export const heldSubstrate = <S, C>(
-  m: Machine,
-  router: Router,
-  name: string,
-  command: Type<C>,
-  initial: S,
-  act: (state: S, command: C) => S,
-) => {
+const admit = <C>(
+  holder: string | undefined,
+  { by, grip }: Signed<C>,
+): { readonly holder: string | undefined; readonly obeyed: Occurrence<C> } => {
+  switch (grip.kind) {
+    case 'begin':
+      return { holder: holder ?? by, obeyed: ABSENT };
+    case 'end':
+      return { holder: holder === by ? undefined : holder, obeyed: ABSENT };
+    case 'apply':
+      return { holder, obeyed: holder === by ? present(grip.command) : ABSENT };
+    case 'once':
+      return { holder, obeyed: holder === undefined || holder === by ? present(grip.command) : ABSENT };
+  }
+};
+
+/** The port of a held target, and the function that binds an instrument's grips to it. */
+const heldPort = <C>(m: Machine, router: Router, name: string, command: Type<C>) => {
   const single = gripType(command);
   const bags = signature(
     opaqueType(`grips ${JSON.stringify(command.shape)}`, (value): value is readonly Signed<C>[] => Array.isArray(value)),
@@ -126,25 +135,6 @@ export const heldSubstrate = <S, C>(
     SAMPLE_BAGS,
   );
   const inlet = router.open(port(name, bags));
-
-  type Hold = { readonly value: S; readonly holder: string | undefined };
-  const obey = (hold: Hold, { by, grip }: Signed<C>): Hold => {
-    switch (grip.kind) {
-      case 'begin':
-        return hold.holder === undefined ? { ...hold, holder: by } : hold;
-      case 'end':
-        return hold.holder === by ? { ...hold, holder: undefined } : hold;
-      case 'apply':
-        return hold.holder === by ? { ...hold, value: act(hold.value, grip.command) } : hold;
-      case 'once':
-        return hold.holder === undefined || hold.holder === by ? { ...hold, value: act(hold.value, grip.command) } : hold;
-    }
-  };
-  const obeyAll = (hold: Hold, grips: readonly Signed<C>[]): Hold => grips.reduce(obey, hold);
-
-  let state: Hold = { value: initial, holder: undefined };
-  m.output(scan(m, obeyAll, state, inlet.stream()), (next) => (state = next));
-
   const target: Target = {
     name,
     // The instrument's type is compared with one grip; the port itself carries bags of signed grips.
@@ -163,13 +153,78 @@ export const heldSubstrate = <S, C>(
       });
     },
   };
+  return { target, grips: inlet.stream };
+};
+
+/**
+ * A substrate that obeys one instrument at a time, and whose state the machine holds: the fold of the
+ * commands it obeyed. The commands need no merge: the hold is what excludes concurrent inputs.
+ * When grips of several instruments arrive in one step, they are handled in the order of the
+ * instruments' names. An instrument sends at most one grip per step.
+ */
+export const heldSubstrate = <S, C>(
+  m: Machine,
+  router: Router,
+  name: string,
+  command: Type<C>,
+  initial: S,
+  act: (state: S, command: C) => S,
+) => {
+  const { target, grips } = heldPort(m, router, name, command);
+
+  type Hold = { readonly value: S; readonly holder: string | undefined };
+  const obey = (hold: Hold, signed: Signed<C>): Hold => {
+    const { holder, obeyed } = admit(hold.holder, signed);
+    return { holder, value: obeyed.present ? act(hold.value, obeyed.value) : hold.value };
+  };
+  const obeyAll = (hold: Hold, arrived: readonly Signed<C>[]): Hold => arrived.reduce(obey, hold);
+
+  let state: Hold = { value: initial, holder: undefined };
+  m.output(scan(m, obeyAll, state, grips()), (next) => (state = next));
+
   return {
     ...target,
     current: (): S => state.value,
     /** The name of the instrument that holds the substrate, if one does. */
     holder: (): string | undefined => state.holder,
     /** Builds the stream of the values that follow the current one. */
-    states: (): Stream<S> => map(m, (hold: Hold) => hold.value, scan(m, obeyAll, state, inlet.stream())),
+    states: (): Stream<S> => map(m, (hold: Hold) => hold.value, scan(m, obeyAll, state, grips())),
+  };
+};
+
+/**
+ * A held target for a state the machine does not hold: something mutated in place, owned elsewhere.
+ * It follows the hold protocol of `heldSubstrate`, and calls `perform` exactly once for each command it
+ * obeys, in the step that obeys it. Use it where a fold would have to produce a side effect.
+ */
+export const heldPerformer = <C>(
+  m: Machine,
+  router: Router,
+  name: string,
+  command: Type<C>,
+  perform: (command: C) => void,
+) => {
+  const { target, grips } = heldPort(m, router, name, command);
+
+  type Turn = { readonly holder: string | undefined; readonly obeyed: readonly C[] };
+  const obey = (turn: Turn, signed: Signed<C>): Turn => {
+    const { holder, obeyed } = admit(turn.holder, signed);
+    return { holder, obeyed: obeyed.present ? [...turn.obeyed, obeyed.value] : turn.obeyed };
+  };
+  // Each step starts with nothing obeyed, and keeps the holder.
+  const obeyAll = (turn: Turn, arrived: readonly Signed<C>[]): Turn =>
+    arrived.reduce(obey, { holder: turn.holder, obeyed: [] });
+
+  let holder: string | undefined;
+  m.output(scan(m, obeyAll, { holder, obeyed: [] }, grips()), (turn) => {
+    holder = turn.holder;
+    for (const obeyed of turn.obeyed) perform(obeyed);
+  });
+
+  return {
+    ...target,
+    /** The name of the instrument that holds the target, if one does. */
+    holder: (): string | undefined => holder,
   };
 };
 
