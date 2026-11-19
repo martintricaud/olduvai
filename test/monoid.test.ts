@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { declared, equalValues, max, min, or, record, sum, union, vector, violations } from '../src/monoid';
+import { bag, declared, equalValues, max, min, or, record, sum, union, vector, violations } from '../src/monoid';
 import type { Monoid } from '../src/monoid';
 
 const NUMBERS = [0, 1, -3, 0.1, 0.2, 0.3, 250];
@@ -38,6 +38,22 @@ describe('record', () => {
       { d: [-3, 0.5], p: 0 },
     ];
     expect(violations(motion, samples)).toEqual([]);
+  });
+});
+
+describe('bag', () => {
+  const byName = bag<{ readonly by: string }>((a, b) => (a.by < b.by ? -1 : a.by > b.by ? 1 : 0));
+
+  it('merges two bags into one kept in the given order, whichever comes first', () => {
+    const a = [{ by: 'a' }, { by: 'c' }];
+    const b = [{ by: 'b' }];
+
+    expect(byName.concat(a, b)).toEqual([{ by: 'a' }, { by: 'b' }, { by: 'c' }]);
+    expect(byName.concat(b, a)).toEqual(byName.concat(a, b));
+  });
+
+  it('breaks no law on bags whose values the order tells apart', () => {
+    expect(violations(byName, [[{ by: 'a' }], [{ by: 'b' }, { by: 'd' }], [{ by: 'c' }], []])).toEqual([]);
   });
 });
 

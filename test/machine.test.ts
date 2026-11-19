@@ -260,6 +260,21 @@ describe('channels', () => {
     expect(seen).toEqual([0.5]);
   });
 
+  it('frees its name and what waits on it alone when closed, and ignores later inputs', () => {
+    const m = createMachine();
+    const pen = m.pushChannel<number>('pen');
+    const seen = collected(m, inputsOf(m, pen));
+    pen.push(1);
+    expect(m.heapSize()).toBe(1);
+
+    pen.close();
+    pen.push(2);
+
+    expect(seen).toEqual([1]);
+    expect(m.heapSize()).toBe(0);
+    expect(() => m.pushChannel<number>('pen')).not.toThrow();
+  });
+
   it('refuses a second channel of the same name', () => {
     const m = createMachine();
     m.pushChannel<number>('pen');

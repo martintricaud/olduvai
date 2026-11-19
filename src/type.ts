@@ -5,6 +5,8 @@ import type { Monoid } from './monoid';
 export type Shape =
   | { readonly kind: 'scalar' }
   | { readonly kind: 'boolean' }
+  | { readonly kind: 'string' }
+  | { readonly kind: 'opaque'; readonly name: string }
   | { readonly kind: 'vector'; readonly length: number }
   | { readonly kind: 'set'; readonly of: Shape }
   | { readonly kind: 'record'; readonly fields: Readonly<Record<string, Shape>> };
@@ -23,6 +25,20 @@ export const booleanType: Type<boolean> = {
   shape: { kind: 'boolean' },
   is: (value): value is boolean => typeof value === 'boolean',
 };
+
+export const stringType: Type<string> = {
+  shape: { kind: 'string' },
+  is: (value): value is string => typeof value === 'string',
+};
+
+/**
+ * A type known by its name only, for values whose structure cannot be compared: a function, a command.
+ * Two opaque types are compatible when their names are equal.
+ */
+export const opaqueType = <T>(name: string, is: (value: unknown) => value is T): Type<T> => ({
+  shape: { kind: 'opaque', name },
+  is,
+});
 
 export const vectorType = (length: number): Type<readonly number[]> => ({
   shape: { kind: 'vector', length },
@@ -53,12 +69,17 @@ const COMPATIBLE: Compatibility = { ok: true };
 
 const mismatch = (at: string, why: string): Compatibility => ({ ok: false, at, why });
 
-const describe = (shape: Shape): string => (shape.kind === 'vector' ? `vector of ${shape.length}` : shape.kind);
+const describe = (shape: Shape): string =>
+  shape.kind === 'vector' ? `vector of ${shape.length}` : shape.kind === 'opaque' ? `"${shape.name}"` : shape.kind;
 
 const compare = (source: Shape, port: Shape, at: string): Compatibility => {
   if (source.kind !== port.kind) return mismatch(at, `${describe(source)} where ${describe(port)} is expected`);
   if (source.kind === 'vector' && port.kind === 'vector')
     return source.length === port.length
+      ? COMPATIBLE
+      : mismatch(at, `${describe(source)} where ${describe(port)} is expected`);
+  if (source.kind === 'opaque' && port.kind === 'opaque')
+    return source.name === port.name
       ? COMPATIBLE
       : mismatch(at, `${describe(source)} where ${describe(port)} is expected`);
   if (source.kind === 'set' && port.kind === 'set') return compare(source.of, port.of, `${at}<element>`);

@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { max, record, sum, vector } from '../src/monoid';
 import type { Monoid } from '../src/monoid';
-import { booleanType, compatible, recordType, scalarType, setType, signature, vectorType } from '../src/type';
+import {
+  booleanType,
+  compatible,
+  opaqueType,
+  recordType,
+  scalarType,
+  setType,
+  signature,
+  stringType,
+  vectorType,
+} from '../src/type';
 
 describe('a type', () => {
   it('recognises the values of its shape and no other', () => {
@@ -68,6 +78,27 @@ describe('compatible', () => {
 
   it('gives the path of a mismatch inside a set', () => {
     expect(compatible(setType(scalarType), setType(booleanType))).toMatchObject({ ok: false, at: '$<element>' });
+  });
+});
+
+describe('opaque and string types', () => {
+  const isFunction = (value: unknown): value is (n: number) => number => typeof value === 'function';
+
+  it('recognises a string, and a value by the test an opaque type is given', () => {
+    expect(stringType.is('a')).toBe(true);
+    expect(stringType.is(1)).toBe(false);
+    expect(opaqueType('endo', isFunction).is((n: number) => n)).toBe(true);
+    expect(opaqueType('endo', isFunction).is(3)).toBe(false);
+  });
+
+  it('holds two opaque types compatible when their names are equal, and only then', () => {
+    expect(compatible(opaqueType('endo', isFunction), opaqueType('endo', isFunction))).toEqual({ ok: true });
+    expect(compatible(opaqueType('endo', isFunction), opaqueType('command', isFunction))).toEqual({
+      ok: false,
+      at: '$',
+      why: '"endo" where "command" is expected',
+    });
+    expect(compatible(stringType, scalarType)).toMatchObject({ ok: false });
   });
 });
 

@@ -44,6 +44,15 @@ export function record<R extends object>(monoids: { readonly [K in keyof R]: Mon
   };
 }
 
+/**
+ * Bags of values kept in the order `order` gives, merged by union.
+ * The merge is commutative provided `order` ranks two different values differently.
+ */
+export const bag = <T>(order: (a: T, b: T) => number): Monoid<readonly T[]> => ({
+  empty: [],
+  concat: (a, b) => [...a, ...b].sort(order),
+});
+
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null;
 

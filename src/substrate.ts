@@ -1,0 +1,219 @@
+import { run } from './instrument';
+import type { Instrument } from './instrument';
+import type { Machine, Stream } from './machine';
+import { bag, equalValues } from './monoid';
+import type { Monoid } from './monoid';
+import { port } from './routing';
+import type { BindVerdict, Bindable, Router } from './routing';
+import { filter, from, map, refine, scan } from './signal';
+import { compatible, opaqueType, signature } from './type';
+import type { Signature, Type } from './type';
+
+export type ActionLaw = 'neutral change' | 'action';
+
+/**
+ * The laws `act` breaks on the samples. `act` must be an action of the monoid of changes:
+ * the empty change changes nothing, and applying `a` then `b` equals applying their merge.
+ * Without the second law, a commutative merge does not make the state independent of arrival order.
+ */
+export const actionViolations = <S, C>(
+  act: (state: S, change: C) => S,
+  merge: Monoid<C>,
+  states: readonly S[],
+  changes: readonly C[],
+  equals: (a: S, b: S) => boolean = equalValues,
+): ActionLaw[] => {
+  const neutral = states.every((s) => equals(act(s, merge.empty), s));
+  const action = states.every((s) =>
+    changes.every((a) => changes.every((b) => equals(act(act(s, a), b), act(s, merge.concat(a, b))))),
+  );
+  const laws: readonly (readonly [ActionLaw, boolean])[] = [
+    ['neutral change', neutral],
+    ['action', action],
+  ];
+  return laws.flatMap(([law, holds]) => (holds ? [] : [law]));
+};
+
+/** What an instrument can be bound to. */
+export type Target = {
+  readonly name: string;
+  /** Binds a stream of effects addressed to this target. The shapes are compared when it is called. */
+  accept(candidate: Bindable): BindVerdict;
+};
+
+/**
+ * A substrate whose state is the fold of changes with a commutative merge.
+ * Several instruments may act on it at once, and every arrival order gives the same state.
+ * Throws when `act` breaks a law of monoid actions on the samples.
+ */
+export const mergedSubstrate = <S, C>(
+  m: Machine,
+  router: Router,
+  name: string,
+  declared: Signature<C>,
+  initial: S,
+  act: (state: S, change: C) => S,
+  samples: { readonly states: readonly S[]; readonly changes: readonly C[] },
+) => {
+  const broken = actionViolations(act, declared.merge, samples.states, samples.changes);
+  if (broken.length > 0)
+    throw new Error(`the fold of "${name}" is not an action of its merge on the samples: it breaks ${broken.join(', ')}`);
+  const inlet = router.open(port(name, declared));
+  let state = initial;
+  m.output(scan(m, act, initial, inlet.stream()), (next) => (state = next));
+  const target: Target = { name, accept: inlet.bind };
+  return {
+    ...target,
+    current: (): S => state,
+    /** Builds the stream of the states that follow the current one. */
+    states: (): Stream<S> => scan(m, act, state, inlet.stream()),
+  };
+};
+
+/** What an instrument sends to a held substrate: it begins, sends commands, and ends. */
+export type Grip<C> =
+  | { readonly kind: 'begin' }
+  | { readonly kind: 'apply'; readonly command: C }
+  | { readonly kind: 'end' };
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null;
+
+/** The type of the grips whose commands have the type `command`. Compared by name. */
+export const gripType = <C>(command: Type<C>): Type<Grip<C>> =>
+  opaqueType(
+    `grip ${JSON.stringify(command.shape)}`,
+    (value): value is Grip<C> =>
+      isObject(value) &&
+      (value.kind === 'begin' || value.kind === 'end' || (value.kind === 'apply' && command.is(value.command))),
+  );
+
+type Signed<C> = { readonly by: string; readonly grip: Grip<C> };
+
+const byName = (a: Signed<unknown>, b: Signed<unknown>): number => (a.by < b.by ? -1 : a.by > b.by ? 1 : 0);
+
+const SAMPLE_BAGS: readonly (readonly Signed<never>[])[] = [
+  [{ by: 'a', grip: { kind: 'begin' } }],
+  [{ by: 'b', grip: { kind: 'end' } }],
+];
+
+/**
+ * A substrate that obeys one instrument at a time. An instrument takes the hold with `begin` when it is
+ * free, and frees it with `end`. A command is obeyed from the holder, or from anyone while nobody holds.
+ * The commands need no merge: the hold is what excludes concurrent inputs. When grips of several
+ * instruments arrive in one step, they are handled in the order of the instruments' names.
+ * An instrument sends at most one grip per step.
+ */
+export const heldSubstrate = <S, C>(
+  m: Machine,
+  router: Router,
+  name: string,
+  command: Type<C>,
+  initial: S,
+  act: (state: S, command: C) => S,
+) => {
+  const single = gripType(command);
+  const bags = signature(
+    opaqueType(`grips ${JSON.stringify(command.shape)}`, (value): value is readonly Signed<C>[] => Array.isArray(value)),
+    bag<Signed<C>>(byName),
+    SAMPLE_BAGS,
+  );
+  const inlet = router.open(port(name, bags));
+
+  type Hold = { readonly value: S; readonly holder: string | undefined };
+  const obey = (hold: Hold, { by, grip }: Signed<C>): Hold => {
+    switch (grip.kind) {
+      case 'begin':
+        return hold.holder === undefined ? { ...hold, holder: by } : hold;
+      case 'end':
+        return hold.holder === by ? { ...hold, holder: undefined } : hold;
+      case 'apply':
+        return hold.holder === undefined || hold.holder === by ? { ...hold, value: act(hold.value, grip.command) } : hold;
+    }
+  };
+  const obeyAll = (hold: Hold, grips: readonly Signed<C>[]): Hold => grips.reduce(obey, hold);
+
+  let state: Hold = { value: initial, holder: undefined };
+  m.output(scan(m, obeyAll, state, inlet.stream()), (next) => (state = next));
+
+  const target: Target = {
+    name,
+    // The instrument's type is compared with one grip; the port itself carries bags of signed grips.
+    accept: (candidate) => {
+      const fit = compatible(candidate.type, single);
+      if (!fit.ok) return { ok: false, reason: 'type-mismatch', at: fit.at, why: fit.why };
+      return inlet.bind({
+        name: candidate.name,
+        type: bags.type,
+        stream: () =>
+          map(
+            m,
+            (grip: Grip<C>): readonly Signed<C>[] => [{ by: candidate.name, grip }],
+            refine(m, single.is, candidate.stream()),
+          ),
+      });
+    },
+  };
+  return {
+    ...target,
+    current: (): S => state.value,
+    /** The name of the instrument that holds the substrate, if one does. */
+    holder: (): string | undefined => state.holder,
+    /** Builds the stream of the values that follow the current one. */
+    states: (): Stream<S> => map(m, (hold: Hold) => hold.value, scan(m, obeyAll, state, inlet.stream())),
+  };
+};
+
+/** An effect together with the name of the target it is for. */
+export type Addressed<E> = { readonly to: string; readonly effect: E };
+
+/**
+ * Picks an instrument up: runs it over `inputs`, and binds its effects to every target whose type is
+ * compatible with `effect`. Each target receives the effects addressed to it. The instrument is run
+ * once, whatever the number of targets, and its state is readable for its representation.
+ * `drop` puts it down: it unbinds every target and stops the run.
+ */
+export const pickUp = <I, A, E>(
+  m: Machine,
+  name: string,
+  instrument: Instrument<I, A, Addressed<E>>,
+  effect: Type<E>,
+  inputs: Stream<I>,
+  targets: readonly Target[],
+) => {
+  const effects = m.pushChannel<Addressed<E>>(`${name}:effects`);
+  const attrs = m.bufferedPushChannel(`${name}:attrs`, instrument.initial);
+  const running = run(m, instrument, inputs);
+  const disposals = [m.output(running.effects, effects.push), m.output(running.attrs, attrs.push)];
+
+  const verdicts = targets.map((target) => ({
+    target: target.name,
+    verdict: target.accept({
+      name,
+      type: effect,
+      stream: () =>
+        map(
+          m,
+          (addressed: Addressed<E>) => addressed.effect,
+          filter(m, (addressed: Addressed<E>) => addressed.to === target.name, from(m, effects)),
+        ),
+    }),
+  }));
+
+  return {
+    /** The names of the targets the instrument can act on. */
+    bound: verdicts.flatMap(({ target, verdict }) => (verdict.ok ? [target] : [])),
+    /** The targets that refused the binding, with the verdict that says why. */
+    refused: verdicts.flatMap(({ target, verdict }) => (verdict.ok ? [] : [{ target, verdict }])),
+    /** The instrument's state now. */
+    attrs: (): A => attrs.current(),
+    /** Builds the stream of the instrument's states. */
+    attrsStream: (): Stream<A> => from(m, attrs),
+    drop: (): void => {
+      for (const dispose of disposals) dispose();
+      for (const { verdict } of verdicts) if (verdict.ok) verdict.unbind();
+      effects.close();
+      attrs.close();
+    },
+  };
+};

@@ -1,0 +1,262 @@
+import { describe, expect, it } from 'vitest';
+import type { Instrument } from '../src/instrument';
+import { ABSENT, createMachine, present } from '../src/machine';
+import { sum } from '../src/monoid';
+import { createRouter, source } from '../src/routing';
+import { from, map } from '../src/signal';
+import { actionViolations, gripType, heldSubstrate, mergedSubstrate, pickUp } from '../src/substrate';
+import type { Addressed, Grip } from '../src/substrate';
+import { opaqueType, scalarType, signature } from '../src/type';
+
+const AMOUNT = signature(scalarType, sum, [1, -2]);
+const add = (state: number, change: number): number => state + change;
+const clamped = (state: number, change: number): number => Math.min(10, Math.max(0, state + change));
+const SAMPLES = { states: [0, 9], changes: [5, -5, 1] };
+
+const permutations = <T>(items: readonly T[]): T[][] =>
+  items.length < 2
+    ? [[...items]]
+    : items.flatMap((item, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]));
+
+describe('actionViolations', () => {
+  it('reports nothing for a plain sum', () => {
+    expect(actionViolations(add, sum, SAMPLES.states, SAMPLES.changes)).toEqual([]);
+  });
+
+  it('reports the action law for a fold that clamps: from 9, +5 then -5 is not their merge', () => {
+    expect(clamped(clamped(9, 5), -5)).toBe(5);
+    expect(clamped(9, sum.concat(5, -5))).toBe(9);
+    expect(actionViolations(clamped, sum, SAMPLES.states, SAMPLES.changes)).toEqual(['action']);
+  });
+
+  it('reports the neutral change for a fold that moves the state on an empty change', () => {
+    expect(actionViolations((state: number, change: number) => state + change + 1, sum, [0], [1])).toContain(
+      'neutral change',
+    );
+  });
+});
+
+describe('a merged substrate', () => {
+  it('refuses at declaration a fold that breaks the action law on its samples', () => {
+    const m = createMachine();
+
+    expect(() => mergedSubstrate(m, createRouter(m), 'level', AMOUNT, 0, clamped, SAMPLES)).toThrow(/action/);
+  });
+
+  it('gives the same state for all 24 arrival orders of four changes from two sources', () => {
+    const inputs: readonly (readonly ['left' | 'right', number])[] = [
+      ['left', 1],
+      ['right', 20],
+      ['left', 300],
+      ['right', 4000],
+    ];
+
+    const finals = permutations(inputs).map((order) => {
+      const m = createMachine();
+      const level = mergedSubstrate(m, createRouter(m), 'level', AMOUNT, 0, add, SAMPLES);
+      const channels = { left: m.pushChannel<number>('left'), right: m.pushChannel<number>('right') };
+      level.accept(source('left', AMOUNT, () => from(m, channels.left)));
+      level.accept(source('right', AMOUNT, () => from(m, channels.right)));
+      for (const [name, value] of order) channels[name].push(value);
+      return level.current();
+    });
+
+    expect(new Set(finals)).toEqual(new Set([4321]));
+  });
+
+  it('builds a stream of states that continues from the current one', () => {
+    const m = createMachine();
+    const level = mergedSubstrate(m, createRouter(m), 'level', AMOUNT, 100, add, SAMPLES);
+    const knob = m.pushChannel<number>('knob');
+    level.accept(source('knob', AMOUNT, () => from(m, knob)));
+    knob.push(1);
+    const seen: number[] = [];
+    m.output(level.states(), (state) => seen.push(state));
+
+    knob.push(2);
+
+    expect(seen).toEqual([103]);
+    expect(level.current()).toBe(103);
+  });
+});
+
+/** A held numeric substrate whose commands are functions from value to value, and two instruments' channels. */
+const heldSetup = () => {
+  const m = createMachine();
+  const router = createRouter(m);
+  const ENDO = opaqueType('endo of scalar', (value): value is (n: number) => number => typeof value === 'function');
+  const value = heldSubstrate(m, router, 'value', ENDO, 0, (state: number, f: (n: number) => number) => f(state));
+  const grips = gripType(ENDO);
+  const hands = {
+    a: m.pushChannel<Grip<(n: number) => number>>('a'),
+    b: m.pushChannel<Grip<(n: number) => number>>('b'),
+  };
+  const bind = (name: 'a' | 'b') => value.accept({ name, type: grips, stream: () => from(m, hands[name]) });
+  return { m, value, grips, hands, bind, ENDO };
+};
+
+const set = (to: number): Grip<(n: number) => number> => ({ kind: 'apply', command: () => to });
+const BEGIN: Grip<never> = { kind: 'begin' };
+const END: Grip<never> = { kind: 'end' };
+
+describe('a held substrate', () => {
+  it('obeys the instrument that began, and refuses a second one until the first ends', () => {
+    const { value, hands, bind } = heldSetup();
+    bind('a');
+    bind('b');
+
+    hands.a.push(BEGIN);
+    hands.a.push(set(5));
+    hands.b.push(BEGIN);
+    hands.b.push(set(99));
+    expect(value.current()).toBe(5);
+    expect(value.holder()).toBe('a');
+
+    hands.a.push(END);
+    expect(value.holder()).toBeUndefined();
+    hands.b.push(BEGIN);
+    hands.b.push(set(99));
+
+    expect(value.current()).toBe(99);
+    expect(value.holder()).toBe('b');
+  });
+
+  it('ignores an end sent by an instrument that does not hold', () => {
+    const { value, hands, bind } = heldSetup();
+    bind('a');
+    bind('b');
+
+    hands.a.push(BEGIN);
+    hands.b.push(END);
+
+    expect(value.holder()).toBe('a');
+  });
+
+  it('obeys a command while nobody holds', () => {
+    const { value, hands, bind } = heldSetup();
+    bind('a');
+
+    hands.a.push(set(7));
+
+    expect(value.current()).toBe(7);
+    expect(value.holder()).toBeUndefined();
+  });
+
+  it('handles the grips of two instruments that arrive in one step in the order of their names', () => {
+    // Both instruments are driven by one channel, so their grips reach the substrate in one step.
+    const run = (order: readonly ('a' | 'b')[]): number => {
+      const { m, value, grips } = heldSetup();
+      const shared = m.pushChannel<number>('shared');
+      const commands = { a: (n: number) => n + 1, b: (n: number) => n * 10 };
+      for (const name of order)
+        value.accept({
+          name,
+          type: grips,
+          stream: () => map(m, (): Grip<(n: number) => number> => ({ kind: 'apply', command: commands[name] }), from(m, shared)),
+        });
+      shared.push(0);
+      return value.current();
+    };
+
+    // From 0: a first gives (0 + 1) * 10 = 10; b first would give 0 * 10 + 1 = 1.
+    expect(run(['a', 'b'])).toBe(10);
+    expect(run(['b', 'a'])).toBe(10);
+  });
+
+  it('refuses an instrument whose commands have another type', () => {
+    const { m, value } = heldSetup();
+    const other = gripType(opaqueType('container command', (v): v is string => typeof v === 'string'));
+    const hand = m.pushChannel<Grip<string>>('c');
+
+    expect(value.accept({ name: 'c', type: other, stream: () => from(m, hand) })).toMatchObject({
+      ok: false,
+      reason: 'type-mismatch',
+    });
+  });
+});
+
+describe('pickUp', () => {
+  /** Adds each input to the target named "level", and counts its inputs. */
+  const adder: Instrument<number, number, Addressed<number>> = {
+    initial: 0,
+    transfer: (input, attrs) => [attrs + 1, input === 0 ? ABSENT : present({ to: 'level', effect: input })],
+  };
+
+  const setup = () => {
+    const m = createMachine();
+    const router = createRouter(m);
+    const level = mergedSubstrate(m, router, 'level', AMOUNT, 0, add, SAMPLES);
+    const other = mergedSubstrate(m, router, 'other', AMOUNT, 0, add, SAMPLES);
+    const ENDO = opaqueType('endo of scalar', (value): value is (n: number) => number => typeof value === 'function');
+    const knob = heldSubstrate(m, router, 'knob', ENDO, 0, (state: number, f: (n: number) => number) => f(state));
+    const inputs = m.pushChannel<number>('inputs');
+    return { m, level, other, knob, inputs };
+  };
+
+  it('binds the instrument to the targets of a compatible type and reports the others with the reason', () => {
+    const { m, level, other, knob, inputs } = setup();
+
+    const held = pickUp(m, 'adder', adder, scalarType, from(m, inputs), [level, other, knob]);
+
+    expect(held.bound).toEqual(['level', 'other']);
+    expect(held.refused).toMatchObject([{ target: 'knob', verdict: { ok: false, reason: 'type-mismatch' } }]);
+  });
+
+  it('delivers each effect to the target it is addressed to, and to no other', () => {
+    const { m, level, other, knob, inputs } = setup();
+    pickUp(m, 'adder', adder, scalarType, from(m, inputs), [level, other, knob]);
+
+    inputs.push(5);
+    inputs.push(0);
+    inputs.push(2);
+
+    expect(level.current()).toBe(7);
+    expect(other.current()).toBe(0);
+  });
+
+  it('exposes the state of the instrument, for its representation', () => {
+    const { m, level, inputs } = setup();
+    const held = pickUp(m, 'adder', adder, scalarType, from(m, inputs), [level]);
+    const states: number[] = [];
+    m.output(held.attrsStream(), (attrs) => states.push(attrs));
+
+    inputs.push(5);
+    inputs.push(0);
+
+    expect(states).toEqual([1, 2]);
+    expect(held.attrs()).toBe(2);
+  });
+
+  it('reaches no target once dropped, and can be picked up again from its initial state', () => {
+    const { m, level, inputs } = setup();
+    const held = pickUp(m, 'adder', adder, scalarType, from(m, inputs), [level]);
+    inputs.push(5);
+
+    held.drop();
+    inputs.push(100);
+    expect(level.current()).toBe(5);
+
+    const again = pickUp(m, 'adder', adder, scalarType, from(m, inputs), [level]);
+    inputs.push(1);
+
+    expect(level.current()).toBe(6);
+    expect(again.attrs()).toBe(1);
+  });
+
+  it('keeps the heap at the same size after 10 and after 1000 pick-ups and drops', () => {
+    const { m, level, inputs } = setup();
+    const cycle = (): void => {
+      const held = pickUp(m, 'adder', adder, scalarType, from(m, inputs), [level]);
+      inputs.push(1);
+      held.drop();
+      inputs.push(1);
+    };
+
+    for (let i = 0; i < 10; i++) cycle();
+    const early = m.heapSize();
+    for (let i = 0; i < 1000; i++) cycle();
+
+    expect(m.heapSize()).toBe(early);
+    expect(level.current()).toBe(1010);
+  });
+});

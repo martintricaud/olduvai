@@ -56,6 +56,8 @@ export type Channel<T> = {
   current(): T;
   /** Delivers one input. For the two pushing kinds this is one step of the machine. */
   push(value: T): void;
+  /** Frees the name and deletes what waits on this channel alone. Inputs pushed afterwards are ignored. */
+  close(): void;
 };
 
 export const joinClocks = (a: Clock, b: Clock): Clock => new Set([...a, ...b]);
@@ -147,9 +149,17 @@ export const createMachine = () => {
     names.add(name);
   };
 
+  /** After this, a computation that also waits on another channel stays, and loses nothing it could use. */
+  const retire = (name: string): void => {
+    names.delete(name);
+    for (const later of waiting.get(name) ?? []) if (later.clock.size === 1) alive.delete(later);
+    waiting.delete(name);
+  };
+
   const pushChannel = <T>(name: string): Channel<T> => {
     declare(name);
     let held: { readonly value: T } | undefined;
+    let open = true;
     return {
       name,
       kind: 'push',
@@ -160,12 +170,18 @@ export const createMachine = () => {
       },
       push: (value) =>
         schedule(() => {
+          if (!open) return;
           held = { value };
           try {
             step(name);
           } finally {
             held = undefined;
           }
+        }),
+      close: () =>
+        schedule(() => {
+          open = false;
+          retire(name);
         }),
     };
   };
@@ -179,12 +195,14 @@ export const createMachine = () => {
       clock: NO_CLOCK,
       current: () => last,
       push: (value) => schedule(() => void (last = value)),
+      close: () => schedule(() => retire(name)),
     };
   };
 
   const bufferedPushChannel = <T>(name: string, initial: T): Channel<T> => {
     declare(name);
     let last = initial;
+    let open = true;
     return {
       name,
       kind: 'buffered-push',
@@ -192,8 +210,14 @@ export const createMachine = () => {
       current: () => last,
       push: (value) =>
         schedule(() => {
+          if (!open) return;
           last = value;
           step(name);
+        }),
+      close: () =>
+        schedule(() => {
+          open = false;
+          retire(name);
         }),
     };
   };

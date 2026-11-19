@@ -41,7 +41,7 @@ export type BindVerdict =
   | { readonly ok: false; readonly reason: 'already-bound' };
 
 /** What `bind` reads of a source. Each value is tested against the port's type when it arrives. */
-type Bindable = Pick<Source<unknown>, 'name' | 'type' | 'stream'>;
+export type Bindable = Pick<Source<unknown>, 'name' | 'type' | 'stream'>;
 
 /**
  * The routing between sources and ports. The table is data: `bindings` reads it, `changes` is its stream,
