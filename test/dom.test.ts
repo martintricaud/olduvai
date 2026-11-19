@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ContainerInput, Kind } from '../src/container';
-import { domView, hitAt, nestingViolations, takePointer } from '../src/dom';
+import { domView, hitAt, nestingViolations, takePointer, viewAmong } from '../src/dom';
 import type { Marked } from '../src/dom';
 import { createViews, pointRegion, rectRegion, viewViolations } from '../src/targeting';
 import type { Rect } from '../src/targeting';
@@ -134,6 +134,21 @@ describe('hitAt', () => {
 
     expect(hitAt(createViews(), rows[0], 120, 50, kindsOf)).toBeUndefined();
     expect(hitAt(setup().views, stray, 5, 5, kindsOf)).toBeUndefined();
+  });
+});
+
+describe('viewAmong', () => {
+  it('gives the view of the first node, topmost first, that shows a registered container', () => {
+    const views = createViews();
+    const { root, rows } = list();
+    const view = domView(root);
+    views.register(view);
+    const overlay = new Node({}, box(0, 0, 500, 500));
+    const unknown = new Node({ 'data-container': 'unregistered' }, box(0, 0, 500, 500));
+
+    expect(viewAmong(views, [overlay, unknown, rows[0], root])).toBe(view);
+    expect(viewAmong(views, [overlay, rows[0]])).toBeUndefined();
+    expect(viewAmong(views, [])).toBeUndefined();
   });
 });
 

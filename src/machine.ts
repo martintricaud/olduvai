@@ -7,7 +7,10 @@
  * At the end of a step, every delayed computation that could have run in it is deleted, run or not.
  */
 
-/** The names of the channels a delayed computation waits on. */
+/**
+ * The channels a delayed computation waits on, each by an identifier that no other channel ever has.
+ * A channel's name is not that identifier: a name is free again once its channel is closed.
+ */
 export type Clock = ReadonlySet<string>;
 
 const RUN = Symbol('run');
@@ -50,7 +53,7 @@ export type ChannelKind = 'push' | 'buffered' | 'buffered-push';
 export type Channel<T> = {
   readonly name: string;
   readonly kind: ChannelKind;
-  /** The channel's own name for the two pushing kinds; empty for `buffered`. */
+  /** The channel's own identifier for the two pushing kinds; empty for `buffered`. */
   readonly clock: Clock;
   /** The value of the current step, or the last value of a buffered channel. */
   current(): T;
@@ -144,26 +147,30 @@ export const createMachine = () => {
     }
   };
 
-  const declare = (name: string): void => {
+  let declared = 0;
+
+  /** Reserves the name, and gives the identifier under which computations wait on the new channel. */
+  const declare = (name: string): string => {
     if (names.has(name)) throw new Error(`a channel named "${name}" already exists`);
     names.add(name);
+    return `${name}#${++declared}`;
   };
 
   /** After this, a computation that also waits on another channel stays, and loses nothing it could use. */
-  const retire = (name: string): void => {
+  const retire = (name: string, id: string): void => {
     names.delete(name);
-    for (const later of waiting.get(name) ?? []) if (later.clock.size === 1) alive.delete(later);
-    waiting.delete(name);
+    for (const later of waiting.get(id) ?? []) if (later.clock.size === 1) alive.delete(later);
+    waiting.delete(id);
   };
 
   const pushChannel = <T>(name: string): Channel<T> => {
-    declare(name);
+    const id = declare(name);
     let held: { readonly value: T } | undefined;
     let open = true;
     return {
       name,
       kind: 'push',
-      clock: new Set([name]),
+      clock: new Set([id]),
       current: () => {
         if (held === undefined) throw new Error(`read the push-only channel "${name}" outside its step`);
         return held.value;
@@ -173,7 +180,7 @@ export const createMachine = () => {
           if (!open) return;
           held = { value };
           try {
-            step(name);
+            step(id);
           } finally {
             held = undefined;
           }
@@ -181,13 +188,13 @@ export const createMachine = () => {
       close: () =>
         schedule(() => {
           open = false;
-          retire(name);
+          retire(name, id);
         }),
     };
   };
 
   const bufferedChannel = <T>(name: string, initial: T): Channel<T> => {
-    declare(name);
+    const id = declare(name);
     let last = initial;
     return {
       name,
@@ -195,29 +202,29 @@ export const createMachine = () => {
       clock: NO_CLOCK,
       current: () => last,
       push: (value) => schedule(() => void (last = value)),
-      close: () => schedule(() => retire(name)),
+      close: () => schedule(() => retire(name, id)),
     };
   };
 
   const bufferedPushChannel = <T>(name: string, initial: T): Channel<T> => {
-    declare(name);
+    const id = declare(name);
     let last = initial;
     let open = true;
     return {
       name,
       kind: 'buffered-push',
-      clock: new Set([name]),
+      clock: new Set([id]),
       current: () => last,
       push: (value) =>
         schedule(() => {
           if (!open) return;
           last = value;
-          step(name);
+          step(id);
         }),
       close: () =>
         schedule(() => {
           open = false;
-          retire(name);
+          retire(name, id);
         }),
     };
   };

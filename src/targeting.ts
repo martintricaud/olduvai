@@ -115,6 +115,7 @@ export const createViews = () => {
       };
     },
     get: (name: string): View | undefined => views.get(name),
+    all: (): readonly View[] => [...views.values()],
     /**
      * For each view the region reaches, the elements under it. Views that overlap on screen are all
      * returned: which one is in front is known to the interface, not to this module.

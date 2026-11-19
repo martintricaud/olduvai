@@ -112,6 +112,19 @@ export const hitAt = (
   return undefined;
 };
 
+/**
+ * The first view among `nodes`, which the browser gives topmost first for a point
+ * (`document.elementsFromPoint`). For a point of action that is not the pointer: no event leads to it.
+ */
+export const viewAmong = (views: Views, nodes: Iterable<Marked>): View | undefined => {
+  for (const node of nodes) {
+    const name = node.getAttribute('data-container');
+    const view = name === null ? undefined : views.get(name);
+    if (view !== undefined) return view;
+  }
+  return undefined;
+};
+
 const isMarked = (value: unknown): value is Marked =>
   typeof value === 'object' && value !== null && 'getAttribute' in value && 'getBoundingClientRect' in value;
 

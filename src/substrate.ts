@@ -61,10 +61,15 @@ export const mergedSubstrate = <S, C>(
     throw new Error(`the fold of "${name}" is not an action of its merge on the samples: it breaks ${broken.join(', ')}`);
   const inlet = router.open(port(name, declared));
   let state = initial;
-  m.output(scan(m, act, initial, inlet.stream()), (next) => (state = next));
+  const stop = m.output(scan(m, act, initial, inlet.stream()), (next) => (state = next));
   const target: Target = { name, accept: inlet.bind };
   return {
     ...target,
+    /** Stops the substrate and frees its name. */
+    dispose: (): void => {
+      stop();
+      inlet.close();
+    },
     current: (): S => state,
     /** Builds the stream of the states that follow the current one. */
     states: (): Stream<S> => scan(m, act, state, inlet.stream()),
@@ -153,7 +158,7 @@ const heldPort = <C>(m: Machine, router: Router, name: string, command: Type<C>)
       });
     },
   };
-  return { target, grips: inlet.stream };
+  return { target, grips: inlet.stream, close: inlet.close };
 };
 
 /**
@@ -170,7 +175,7 @@ export const heldSubstrate = <S, C>(
   initial: S,
   act: (state: S, command: C) => S,
 ) => {
-  const { target, grips } = heldPort(m, router, name, command);
+  const { target, grips, close } = heldPort(m, router, name, command);
 
   type Hold = { readonly value: S; readonly holder: string | undefined };
   const obey = (hold: Hold, signed: Signed<C>): Hold => {
@@ -180,10 +185,15 @@ export const heldSubstrate = <S, C>(
   const obeyAll = (hold: Hold, arrived: readonly Signed<C>[]): Hold => arrived.reduce(obey, hold);
 
   let state: Hold = { value: initial, holder: undefined };
-  m.output(scan(m, obeyAll, state, grips()), (next) => (state = next));
+  const stop = m.output(scan(m, obeyAll, state, grips()), (next) => (state = next));
 
   return {
     ...target,
+    /** Stops the substrate and frees its name. */
+    dispose: (): void => {
+      stop();
+      close();
+    },
     current: (): S => state.value,
     /** The name of the instrument that holds the substrate, if one does. */
     holder: (): string | undefined => state.holder,
@@ -204,7 +214,7 @@ export const heldPerformer = <C>(
   command: Type<C>,
   perform: (command: C) => void,
 ) => {
-  const { target, grips } = heldPort(m, router, name, command);
+  const { target, grips, close } = heldPort(m, router, name, command);
 
   type Turn = { readonly holder: string | undefined; readonly obeyed: readonly C[] };
   const obey = (turn: Turn, signed: Signed<C>): Turn => {
@@ -216,7 +226,7 @@ export const heldPerformer = <C>(
     arrived.reduce(obey, { holder: turn.holder, obeyed: [] });
 
   let holder: string | undefined;
-  m.output(scan(m, obeyAll, { holder, obeyed: [] }, grips()), (turn) => {
+  const stop = m.output(scan(m, obeyAll, { holder, obeyed: [] }, grips()), (turn) => {
     holder = turn.holder;
     for (const obeyed of turn.obeyed) perform(obeyed);
   });
@@ -225,6 +235,11 @@ export const heldPerformer = <C>(
     ...target,
     /** The name of the instrument that holds the target, if one does. */
     holder: (): string | undefined => holder,
+    /** Stops the target and frees its name. */
+    dispose: (): void => {
+      stop();
+      close();
+    },
   };
 };
 
@@ -250,9 +265,13 @@ export const pickUp = <I, A, E>(
   const running = run(m, instrument, inputs);
   const disposals = [m.output(running.effects, effects.push), m.output(running.attrs, attrs.push)];
 
-  const verdicts = targets.map((target) => ({
-    target: target.name,
-    verdict: target.accept({
+  const unbinds = new Map<string, () => void>();
+
+  /** Binds the instrument's effects to one more target: a target may appear after the pick-up. */
+  const reach = (target: Target): BindVerdict => {
+    unbinds.get(target.name)?.();
+    unbinds.delete(target.name);
+    const verdict = target.accept({
       name,
       type: effect,
       stream: () =>
@@ -261,21 +280,32 @@ export const pickUp = <I, A, E>(
           (addressed: Addressed<E>) => addressed.effect,
           filter(m, (addressed: Addressed<E>) => addressed.to === target.name, from(m, effects)),
         ),
-    }),
-  }));
+    });
+    if (verdict.ok) unbinds.set(target.name, verdict.unbind);
+    return verdict;
+  };
+
+  const verdicts = targets.map((target) => ({ target: target.name, verdict: reach(target) }));
 
   return {
-    /** The names of the targets the instrument can act on. */
+    /** The names of the targets the instrument could act on at the pick-up. */
     bound: verdicts.flatMap(({ target, verdict }) => (verdict.ok ? [target] : [])),
-    /** The targets that refused the binding, with the verdict that says why. */
+    /** The targets that refused the binding at the pick-up, with the verdict that says why. */
     refused: verdicts.flatMap(({ target, verdict }) => (verdict.ok ? [] : [{ target, verdict }])),
+    reach,
+    /** Unbinds the instrument from the target of that name, which may have gone. */
+    leave: (target: string): void => {
+      unbinds.get(target)?.();
+      unbinds.delete(target);
+    },
     /** The instrument's state now. */
     attrs: (): A => attrs.current(),
     /** Builds the stream of the instrument's states. */
     attrsStream: (): Stream<A> => from(m, attrs),
     drop: (): void => {
       for (const dispose of disposals) dispose();
-      for (const { verdict } of verdicts) if (verdict.ok) verdict.unbind();
+      for (const unbind of unbinds.values()) unbind();
+      unbinds.clear();
       effects.close();
       attrs.close();
     },

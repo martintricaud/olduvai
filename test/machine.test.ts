@@ -275,6 +275,24 @@ describe('channels', () => {
     expect(() => m.pushChannel<number>('pen')).not.toThrow();
   });
 
+  it('does not wake what waited on a closed channel when another channel takes its name', () => {
+    const m = createMachine();
+    const old = m.pushChannel<number>('pen');
+    const waitedOnBoth = m.pushChannel<number>('other');
+    const seen: number[] = [];
+    // This output waits on the old channel and on another, so closing the old one does not delete it.
+    const both = (): Stream<number> =>
+      m.delay(joinClocks(old.clock, waitedOnBoth.clock), () => ({ head: present(1), tail: both() }));
+    m.output(both(), (value) => seen.push(value));
+
+    old.close();
+    const renewed = m.pushChannel<number>('pen');
+    renewed.push(5);
+
+    expect(seen).toEqual([]);
+    expect(renewed.clock).not.toEqual(old.clock);
+  });
+
   it('refuses a second channel of the same name', () => {
     const m = createMachine();
     m.pushChannel<number>('pen');

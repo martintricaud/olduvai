@@ -219,4 +219,23 @@ describe('the routing table', () => {
 
     expect(tables.map((table) => table.length)).toEqual([1, 2, 1]);
   });
+
+  it('drops the bindings of a port that is closed, refuses a later one, and lets the name be opened again', () => {
+    const { m, router, speed, wheel, wheelSource, knobSource, seen } = setup();
+    speed.bind(wheelSource);
+    wheel.push(1);
+
+    speed.close();
+    wheel.push(2);
+
+    expect(seen).toEqual([1]);
+    expect(router.bindings()).toEqual([]);
+    expect(speed.bind(knobSource)).toEqual({ ok: false, reason: 'closed' });
+
+    const again = router.open(port('speed', AMOUNT));
+    const later = collected(m, again.stream());
+    again.bind(wheelSource);
+    wheel.push(3);
+    expect(later).toEqual([3]);
+  });
 });

@@ -186,5 +186,6 @@ describe('createViews', () => {
     dispose();
 
     expect(views.get('rows')).toBe(replacement);
+    expect(views.all()).toEqual([replacement]);
   });
 });

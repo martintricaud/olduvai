@@ -345,4 +345,102 @@ describe('pickUp', () => {
     expect(m.heapSize()).toBe(early);
     expect(level.current()).toBe(1010);
   });
+
+  it('acts on a target reached after the pick-up, with the state it had, and no longer after leaving it', () => {
+    const { m, level, other, inputs } = setup();
+    const toOther: Instrument<number, number, Addressed<number>> = {
+      initial: 0,
+      transfer: (input, attrs) => [attrs + 1, present({ to: 'other', effect: input })],
+    };
+    const held = pickUp(m, 'adder', toOther, scalarType, from(m, inputs), [level]);
+    inputs.push(5);
+    expect(other.current()).toBe(0);
+
+    expect(held.reach(other).ok).toBe(true);
+    inputs.push(2);
+    expect(other.current()).toBe(2);
+    expect(held.attrs()).toBe(2);
+
+    held.leave('other');
+    inputs.push(100);
+    expect(other.current()).toBe(2);
+  });
+
+  it('reports the refusal of a target reached later, and reaching the same target twice binds it once', () => {
+    const { m, level, knob, inputs } = setup();
+    const held = pickUp(m, 'adder', adder, scalarType, from(m, inputs), []);
+
+    expect(held.reach(knob)).toMatchObject({ ok: false, reason: 'type-mismatch' });
+    held.reach(level);
+    held.reach(level);
+    inputs.push(5);
+
+    expect(level.current()).toBe(5);
+  });
+});
+
+describe('a target that goes away', () => {
+  const TEXT = opaqueType('text command', (value): value is string => typeof value === 'string');
+  /** Sends its input, once, to the target named "log". */
+  const writer: Instrument<string, number, Addressed<Grip<string>>> = {
+    initial: 0,
+    transfer: (input, attrs) => [attrs + 1, present({ to: 'log', effect: { kind: 'once', command: input } })],
+  };
+
+  it('frees its name: a target created again under it is reachable, and the old one receives nothing', () => {
+    const m = createMachine();
+    const router = createRouter(m);
+    const first: string[] = [];
+    const second: string[] = [];
+    const inputs = m.pushChannel<string>('inputs');
+    const old = heldPerformer(m, router, 'log', TEXT, (command: string) => first.push(command));
+    const held = pickUp(m, 'writer', writer, gripType(TEXT), from(m, inputs), [old]);
+    inputs.push('a');
+
+    held.leave('log');
+    old.dispose();
+    const renewed = heldPerformer(m, router, 'log', TEXT, (command: string) => second.push(command));
+    held.reach(renewed);
+    inputs.push('b');
+
+    expect(first).toEqual(['a']);
+    expect(second).toEqual(['b']);
+    expect(router.bindings()).toEqual([{ source: 'writer', port: 'log' }]);
+  });
+
+  it('refuses a binding once disposed', () => {
+    const m = createMachine();
+    const gone = heldPerformer(m, createRouter(m), 'log', TEXT, () => {});
+    const inputs = m.pushChannel<Grip<string>>('inputs');
+
+    gone.dispose();
+
+    expect(gone.accept({ name: 'late', type: gripType(TEXT), stream: () => from(m, inputs) })).toEqual({
+      ok: false,
+      reason: 'closed',
+    });
+  });
+
+  it('keeps the heap at the same size after 10 and after 1000 targets created, reached, used and disposed', () => {
+    const m = createMachine();
+    const router = createRouter(m);
+    const inputs = m.pushChannel<string>('inputs');
+    const held = pickUp(m, 'writer', writer, gripType(TEXT), from(m, inputs), []);
+    let performed = 0;
+    const cycle = (): void => {
+      const target = heldPerformer(m, router, 'log', TEXT, () => performed++);
+      held.reach(target);
+      inputs.push('x');
+      held.leave('log');
+      target.dispose();
+      inputs.push('y');
+    };
+
+    for (let i = 0; i < 10; i++) cycle();
+    const early = m.heapSize();
+    for (let i = 0; i < 1000; i++) cycle();
+
+    expect(m.heapSize()).toBe(early);
+    expect(performed).toBe(1010);
+  });
 });

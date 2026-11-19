@@ -38,7 +38,8 @@ export type Binding = { readonly source: string; readonly port: string };
 export type BindVerdict =
   | { readonly ok: true; readonly unbind: () => void }
   | { readonly ok: false; readonly reason: 'type-mismatch'; readonly at: string; readonly why: string }
-  | { readonly ok: false; readonly reason: 'already-bound' };
+  | { readonly ok: false; readonly reason: 'already-bound' }
+  | { readonly ok: false; readonly reason: 'closed' };
 
 /** What `bind` reads of a source. Each value is tested against the port's type when it arrives. */
 export type Bindable = Pick<Source<unknown>, 'name' | 'type' | 'stream'>;
@@ -54,6 +55,7 @@ export const createRouter = (m: Machine, name = 'router') => {
   const open = <T>(opened: Port<T>) => {
     const orders = m.pushChannel<() => Stream<T>>(`${name}:port:${opened.name}`);
     let bound: readonly Bindable[] = [];
+    let closed = false;
 
     const joined = (): Stream<T> =>
       bound
@@ -66,6 +68,7 @@ export const createRouter = (m: Machine, name = 'router') => {
     };
 
     const bind = (candidate: Bindable): BindVerdict => {
+      if (closed) return { ok: false, reason: 'closed' };
       const fit = compatible(candidate.type, opened.type);
       if (!fit.ok) return { ok: false, reason: 'type-mismatch', at: fit.at, why: fit.why };
       if (bound.some((each) => each.name === candidate.name)) return { ok: false, reason: 'already-bound' };
@@ -75,7 +78,7 @@ export const createRouter = (m: Machine, name = 'router') => {
       return {
         ok: true,
         unbind: () => {
-          if (!bound.includes(candidate)) return;
+          if (closed || !bound.includes(candidate)) return;
           rebind(bound.filter((each) => each !== candidate));
           table.push(table.current().filter((each) => each !== line));
         },
@@ -86,6 +89,16 @@ export const createRouter = (m: Machine, name = 'router') => {
       /** Builds the port's stream from the sources bound now; it follows later bindings. */
       stream: (): Stream<T> => switchTo(m, joined(), from(m, orders)),
       bind,
+      /** Unbinds every source and frees the port's name. A later `bind` is refused. */
+      close: (): void => {
+        if (closed) return;
+        closed = true;
+        bound = [];
+        table.push(table.current().filter((each) => each.port !== opened.name));
+        // A stream already built from this port follows the sources it had: one last order silences it.
+        orders.push(() => never<T>(m));
+        orders.close();
+      },
     };
   };
 

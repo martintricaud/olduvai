@@ -10,3 +10,4 @@ export * from './chart';
 export * from './container';
 export * from './targeting';
 export * from './dom';
+export * from './displacement';

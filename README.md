@@ -203,6 +203,18 @@ inputs.push({ kind: 'release' });
 hand.drop();
 ```
 
+### Targets that come and go
+
+An interface mounts and removes widgets while instruments are in hand. `pickUp` returns `reach(target)`, which binds the instrument to a target that appeared after the pick-up, and `leave(name)`. A substrate returns `dispose`, which stops it and frees its name, so that a target created later under the same name is reachable. A port of a router can be closed for the same reason.
+
+A channel's name is free again once the channel is closed. Computations wait on a channel by an identifier that no other channel ever has, so a channel that takes a freed name wakes nothing that waited on the closed one.
+
+### Displacement instruments
+
+`src/displacement.ts` holds the contract of the instruments that move a numeric value while the user drags, carried over from `displacement-techniques-sandbox`: a transfer function gives the next state and a function from the target's value to its next value. `Displacement<A>` adds what an environment needs to host such an instrument: its gain, its point of action, and the conversion of its points from one frame to another.
+
+`displacementInstrument(definition)` runs any such instrument against held targets, with no change to its transfer function. A press on a target begins the hold, each later input applies the function the transfer returned, and the release ends the hold. Its input carries the name of the target the instrument holds, which the environment knows; a second kind of input converts the points of the state to another frame.
+
 ### Checking the lifecycle
 
 `lifecycleViolations(instrument, { inputs, engaged, depth })` explores the states the instrument reaches within `depth` of the sample inputs. It returns the states from which no engaged state can be reached, and those from which no state that is not engaged can be. Picking up and putting down are bind and unbind, which always succeed. The check explores samples and proves nothing about other inputs.
