@@ -1,10 +1,16 @@
 import { ABSENT, joinClocks, present } from './machine';
-import type { Channel, Machine, Occurrence, Stream } from './machine';
+import type { Cell, Channel, Machine, Occurrence, Stream } from './machine';
 import type { Monoid } from './monoid';
 
 /** The stream of the inputs of a channel. */
 export const from = <A>(m: Machine, channel: Channel<A>): Stream<A> =>
   m.delay(channel.clock, () => ({ head: present(channel.current()), tail: from(m, channel) }));
+
+/** The stream that never produces a value. */
+export const never = <A>(m: Machine): Stream<A> =>
+  m.delay(new Set<string>(), (): Cell<A> => {
+    throw new Error('a stream that waits on no channel was advanced');
+  });
 
 const mapOccurrence = <A, B>(f: (a: A) => B, head: Occurrence<A>): Occurrence<B> =>
   head.present ? present(f(head.value)) : ABSENT;
@@ -21,6 +27,16 @@ export const filter = <A>(m: Machine, keep: (a: A) => boolean, xs: Stream<A>): S
     return {
       head: cell.head.present && keep(cell.head.value) ? cell.head : ABSENT,
       tail: filter(m, keep, cell.tail),
+    };
+  });
+
+/** The values of `xs` that pass the test `is`, typed by it. */
+export const refine = <A, B extends A>(m: Machine, is: (a: A) => a is B, xs: Stream<A>): Stream<B> =>
+  m.delay(xs.clock, () => {
+    const cell = m.adv(xs);
+    return {
+      head: cell.head.present && is(cell.head.value) ? present(cell.head.value) : ABSENT,
+      tail: refine(m, is, cell.tail),
     };
   });
 

@@ -147,9 +147,20 @@ describe('adv', () => {
     const past = inputsOf(m, pen);
     pen.push(1);
     // A reference kept from before the step: the calculus rejects this program, the machine refuses it here.
-    m.output(past, () => {});
+    const late: Stream<number> = m.delay(pen.clock, () => m.adv(past));
+    m.output(late, () => {});
 
     expect(() => pen.push(2)).toThrow(/collected/);
+  });
+
+  it('refuses at once an output on a stream that was already collected', () => {
+    const m = createMachine();
+    const pen = m.pushChannel<number>('pen');
+    const past = inputsOf(m, pen);
+    m.output(past, () => {});
+    pen.push(1);
+
+    expect(() => m.output(past, () => {})).toThrow(/collected/);
   });
 
   it('throws on a computation whose clock has not ticked', () => {

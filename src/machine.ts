@@ -83,6 +83,8 @@ export const createMachine = () => {
   const delay = <A>(clock: Clock, thunk: () => A): Later<A> => {
     let cached: { readonly value: A } | undefined;
     const later: Later<A> = { clock, [RUN]: () => (cached ??= { value: thunk() }).value };
+    // A computation that waits on no channel can never run, so it is not stored.
+    if (clock.size === 0) return later;
     alive.add(later);
     for (const name of clock) waitingOn(name).add(later);
     return later;
@@ -198,6 +200,8 @@ export const createMachine = () => {
 
   /** Calls `emit` with each value of `stream`, in the step that produces it. Returns the disposer. */
   const output = <A>(stream: Stream<A>, emit: (value: A) => void): (() => void) => {
+    if (stream.clock.size > 0 && !alive.has(stream))
+      throw new Error('an output was given a stream that was collected: build the stream where it is consumed');
     let tail = stream;
     const react = (channel: string): void => {
       if (!tail.clock.has(channel)) return;

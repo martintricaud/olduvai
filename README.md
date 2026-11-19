@@ -7,7 +7,7 @@ The library is planned in five layers. Only part of the first exists.
 | Layer | Content | State |
 |---|---|---|
 | 1 | Typed streams of changes with a declared merge | Merges (`src/monoid.ts`), the machine (`src/machine.ts`) and stream combinators (`src/signal.ts`) and run-time types (`src/type.ts`) exist |
-| 2 | Routing from input devices to actions, rebindable at run time | Not started |
+| 2 | Routing from input devices to actions, rebindable at run time | The router (`src/routing.ts`) and a Pointer Events adapter (`src/pointer.ts`) exist; no MIDI or HID adapter yet |
 | 3 | Composition with feedback | Not started |
 | 4 | Constraints and bidirectional bindings | Not started |
 | 5 | Instrument lifecycle | Not started |
@@ -63,9 +63,13 @@ left.push(1); // 1
 right.push(20); // 21
 ```
 
-The combinators are `from`, `map`, `filter`, `scan`, `interleave`, `snapshot`, `zipWith`, `switchTo` and `sampledBy`.
+The combinators are `from`, `never`, `map`, `filter`, `refine`, `scan`, `interleave`, `snapshot`, `zipWith`, `switchTo` and `sampledBy`.
 
 `sampledBy` is where a clock has a use: it merges what a stream produced between two ticks of another stream, for a consumer with its own rate, for example one that draws once per frame. It does not define simultaneity.
+
+### A stream is a value of one step
+
+A stream is a delayed computation, and it is deleted in the first step of its clock. A stream kept in a variable across that step is a past stream: advancing it throws. Build a stream where it is consumed, and keep the function that builds it, not the stream. This is why a source and a port each expose `stream()`, a function.
 
 ### Departures from the calculus
 
@@ -84,6 +88,18 @@ An action that combines two different streams with an operation that is not comm
 A binding between a source and a port is checked when it is made, so types are values. `scalarType`, `booleanType`, `vectorType(n)`, `setType(of)` and `recordType(fields)` each hold a shape and a test that a value has it. `compatible(source, port)` is structural: kinds must be equal, vectors must have the same length, and a record source must have every field the port expects; it may have more. A refusal gives the path of the first mismatch.
 
 `signature(type, merge, samples)` pairs a type with its merge. It throws when the merge breaks a law on the samples, or when a sample or a merged value does not have the type.
+
+## Routing
+
+A **source** is a named stream of changes with its signature. A **port** is a named input of an action with its signature. A router binds sources to ports.
+
+- `router.open(port)` returns `bind` for that port and `stream()`, which builds the stream the action reads.
+- `bind(source)` checks the shapes when it is called. It returns `{ ok: true, unbind }`, or `{ ok: false, reason: 'type-mismatch', at, why }`, or `{ ok: false, reason: 'already-bound' }`.
+- Several sources bound to one port are interleaved with the port's merge.
+- `bind` and `unbind` can be called while the program runs. A source that is unbound from a port still reaches its other consumers.
+- The routing table is data: `router.bindings()` returns the list of `{ source, port }` names, and `router.changes()` builds a stream that produces the table at each change.
+
+`fromPointer(machine, target)` declares the sources a pointer or a pen gives from the Pointer Events of a DOM target: `movement` (vector of 2, summed), `pressure` (scalar, maximum), `tilt` (vector of 2, larger of each component), `buttons` (boolean, or) and `wheel` (scalar, summed). It exposes movement and not position, because two positions have no commutative merge.
 
 ## Commands
 

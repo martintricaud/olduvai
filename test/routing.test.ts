@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest';
+import { createMachine } from '../src/machine';
+import type { Machine, Stream } from '../src/machine';
+import { max, record, sum, vector } from '../src/monoid';
+import { createRouter, port, source } from '../src/routing';
+import type { Binding } from '../src/routing';
+import { from, scan } from '../src/signal';
+import { recordType, scalarType, signature, vectorType } from '../src/type';
+
+const collected = <A>(m: Machine, stream: Stream<A>): A[] => {
+  const seen: A[] = [];
+  m.output(stream, (value) => seen.push(value));
+  return seen;
+};
+
+const AMOUNT = signature(scalarType, sum, [1, -2]);
+const MOVEMENT = signature(vectorType(2), vector(2), [
+  [1, 0],
+  [-2, 3],
+]);
+
+/** A machine with a router, a scalar port named "speed" and two scalar sources. */
+const setup = () => {
+  const m = createMachine();
+  const router = createRouter(m);
+  const wheel = m.pushChannel<number>('wheel');
+  const knob = m.pushChannel<number>('knob');
+  const speed = router.open(port('speed', AMOUNT));
+  return {
+    m,
+    router,
+    wheel,
+    knob,
+    speed,
+    wheelSource: source('wheel', AMOUNT, () => from(m, wheel)),
+    knobSource: source('knob', AMOUNT, () => from(m, knob)),
+    seen: collected(m, speed.stream()),
+  };
+};
+
+const permutations = <T>(items: readonly T[]): T[][] =>
+  items.length < 2
+    ? [[...items]]
+    : items.flatMap((item, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]));
+
+describe('bind', () => {
+  it('delivers the values of a bound source to the port, and nothing before the binding', () => {
+    const { wheel, speed, wheelSource, seen } = setup();
+
+    wheel.push(1);
+    speed.bind(wheelSource);
+    wheel.push(2);
+    wheel.push(3);
+
+    expect(seen).toEqual([2, 3]);
+  });
+
+  it('refuses a source of another shape with the reason, and leaves the table unchanged', () => {
+    const { m, router, speed } = setup();
+    const pen = m.pushChannel<readonly number[]>('pen');
+
+    const verdict = speed.bind(source('pen', MOVEMENT, () => from(m, pen)));
+
+    expect(verdict).toEqual({
+      ok: false,
+      reason: 'type-mismatch',
+      at: '$',
+      why: 'vector of 2 where scalar is expected',
+    });
+    expect(router.bindings()).toEqual([]);
+  });
+
+  it('refuses to bind the same source to the same port twice', () => {
+    const { router, speed, wheelSource } = setup();
+    speed.bind(wheelSource);
+
+    expect(speed.bind(wheelSource)).toEqual({ ok: false, reason: 'already-bound' });
+    expect(router.bindings().length).toBe(1);
+  });
+
+  it('gives the same accumulated value for every arrival order of the inputs of two sources', () => {
+    const inputs: readonly (readonly ['wheel' | 'knob', number])[] = [
+      ['wheel', 1],
+      ['knob', 20],
+      ['wheel', 300],
+      ['knob', 4000],
+    ];
+
+    const finals = permutations(inputs).map((order) => {
+      const { m, wheel, knob, speed, wheelSource, knobSource } = setup();
+      speed.bind(wheelSource);
+      speed.bind(knobSource);
+      const totals = collected(m, scan(m, (state, change: number) => state + change, 0, speed.stream()));
+      const channels = { wheel, knob };
+      for (const [name, value] of order) channels[name].push(value);
+      return totals.at(-1);
+    });
+
+    expect(new Set(finals)).toEqual(new Set([4321]));
+  });
+
+  it('binds a record source that has more fields than the port expects, and merges the expected ones', () => {
+    const m = createMachine();
+    const router = createRouter(m);
+    type Pen = { readonly d: readonly number[]; readonly p: number; readonly id: number };
+    const pen = m.pushChannel<Pen>('pen');
+    const wide = signature(
+      recordType({ d: vectorType(2), p: scalarType, id: scalarType }),
+      record({ d: vector(2), p: max, id: max }),
+      [
+        { d: [1, 0], p: 0.1, id: 1 },
+        { d: [0, 2], p: 0.5, id: 1 },
+      ],
+    );
+    const narrow = signature(recordType({ d: vectorType(2), p: scalarType }), record({ d: vector(2), p: max }), [
+      { d: [1, 0], p: 0.1 },
+      { d: [0, 2], p: 0.5 },
+    ]);
+    const motion = router.open(port('motion', narrow));
+    const seen = collected(m, motion.stream());
+
+    expect(motion.bind(source('pen', wide, () => from(m, pen))).ok).toBe(true);
+    pen.push({ d: [3, 4], p: 0.9, id: 7 });
+
+    expect(seen).toEqual([{ d: [3, 4], p: 0.9, id: 7 }]);
+  });
+});
+
+describe('unbind and rebind', () => {
+  it('follows the new source only after a rebinding, while the old source still reaches its other consumers', () => {
+    const { m, wheel, knob, speed, wheelSource, knobSource, seen } = setup();
+    const elsewhere = collected(m, from(m, wheel));
+    const first = speed.bind(wheelSource);
+    wheel.push(1);
+
+    if (first.ok) first.unbind();
+    speed.bind(knobSource);
+    wheel.push(2);
+    knob.push(3);
+
+    expect(seen).toEqual([1, 3]);
+    expect(elsewhere).toEqual([1, 2]);
+  });
+
+  it('delivers nothing to a port whose last source was unbound', () => {
+    const { wheel, speed, wheelSource, seen } = setup();
+    const bound = speed.bind(wheelSource);
+
+    if (bound.ok) bound.unbind();
+    wheel.push(5);
+
+    expect(seen).toEqual([]);
+  });
+
+  it('ignores a second call of the same unbind', () => {
+    const { router, speed, wheelSource, knobSource } = setup();
+    const bound = speed.bind(wheelSource);
+    speed.bind(knobSource);
+
+    if (bound.ok) {
+      bound.unbind();
+      bound.unbind();
+    }
+
+    expect(router.bindings()).toEqual([{ source: 'knob', port: 'speed' }]);
+  });
+
+  it('keeps the heap at the same size after 10 and after 10000 rebindings of one port', () => {
+    const { m, wheel, knob, speed, wheelSource, knobSource } = setup();
+    let release = (): void => {};
+    const swap = (i: number): void => {
+      release();
+      const bound = speed.bind(i % 2 ? wheelSource : knobSource);
+      if (bound.ok) release = bound.unbind;
+      wheel.push(i);
+      knob.push(i);
+    };
+
+    for (let i = 0; i < 10; i++) swap(i);
+    const early = m.heapSize();
+    for (let i = 0; i < 10000; i++) swap(i);
+
+    expect(m.heapSize()).toBe(early);
+  });
+});
+
+describe('the routing table', () => {
+  it('lists exactly the current bindings', () => {
+    const { m, router, speed, wheelSource, knobSource } = setup();
+    const gain = router.open(port('gain', AMOUNT));
+    const first = speed.bind(wheelSource);
+    gain.bind(knobSource);
+    speed.bind(knobSource);
+
+    expect(router.bindings()).toEqual([
+      { source: 'wheel', port: 'speed' },
+      { source: 'knob', port: 'gain' },
+      { source: 'knob', port: 'speed' },
+    ]);
+
+    if (first.ok) first.unbind();
+
+    expect(router.bindings()).toEqual([
+      { source: 'knob', port: 'gain' },
+      { source: 'knob', port: 'speed' },
+    ]);
+    expect(m.heapSize()).toBeGreaterThan(0);
+  });
+
+  it('is a stream that produces the table once per bind and once per unbind, and not for a refusal', () => {
+    const { m, router, speed, wheelSource, knobSource } = setup();
+    const tables: (readonly Binding[])[] = collected(m, router.changes());
+    const pen = m.pushChannel<readonly number[]>('pen');
+
+    const first = speed.bind(wheelSource);
+    speed.bind(knobSource);
+    speed.bind(source('pen', MOVEMENT, () => from(m, pen)));
+    if (first.ok) first.unbind();
+
+    expect(tables.map((table) => table.length)).toEqual([1, 2, 1]);
+  });
+});
