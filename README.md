@@ -6,7 +6,7 @@ The library is planned in five layers. Only part of the first exists.
 
 | Layer | Content | State |
 |---|---|---|
-| 1 | Typed streams of changes with a declared merge | Merges exist (`src/monoid.ts`); the stream machine does not yet |
+| 1 | Typed streams of changes with a declared merge | Merges (`src/monoid.ts`), the machine (`src/machine.ts`) and stream combinators (`src/signal.ts`) exist; run-time types do not yet |
 | 2 | Routing from input devices to actions, rebindable at run time | Not started |
 | 3 | Composition with feedback | Not started |
 | 4 | Constraints and bidirectional bindings | Not started |
@@ -38,9 +38,46 @@ The provided monoids are `sum`, `max`, `min`, `or`, `union()`, `vector(n)` and `
 
 Numbers are compared up to rounding, because floating-point addition is associative only up to rounding: `(0.1 + 0.2) + 0.3` and `0.1 + (0.2 + 0.3)` differ in their last digit.
 
-## Design reference
+## The machine
 
-The stream machine of layer 1 will follow the reactive semantics of Async RaTT (Bahr and Møgelberg, "Asynchronous Modal FRP", ICFP 2023, https://arxiv.org/abs/2303.03170). That calculus has no global clock: one step handles one input on one channel, and inputs on different channels are ordered by arrival. A commutative merge is what makes that order irrelevant.
+The machine follows the reactive semantics of Async RaTT (Bahr and Møgelberg, "Asynchronous Modal FRP", ICFP 2023, https://arxiv.org/abs/2303.03170).
+
+- An input arrives on a **channel**. One step of the machine handles one input on one channel. There is no global clock, and inputs on different channels are never simultaneous: they are handled in their order of arrival. A commutative merge is what makes that order irrelevant.
+- A **delayed computation** carries a clock, the set of channels it waits on. It runs only in a step of one of those channels.
+- A **stream** yields, each time its clock ticks, at most one value and its own continuation.
+- An **output** is recomputed only in the steps of the channels its stream waits on.
+- At the end of a step, every delayed computation that could have run in it is deleted, whether it ran or not. A program that only uses the combinators keeps a heap of constant size.
+
+```ts
+import { createMachine, from, interleave, scan, sum } from 'oldowan';
+
+const m = createMachine();
+const left = m.pushChannel<number>('left');
+const right = m.pushChannel<number>('right');
+
+// The total displacement from two hands. Every arrival order of the same inputs gives the same total.
+const total = scan(m, (state, change: number) => state + change, 0, interleave(m, sum, from(m, left), from(m, right)));
+m.output(total, (value) => console.log(value));
+
+left.push(1); // 1
+right.push(20); // 21
+```
+
+The combinators are `from`, `map`, `filter`, `scan`, `interleave`, `snapshot`, `zipWith`, `switchTo` and `sampledBy`.
+
+`sampledBy` is where a clock has a use: it merges what a stream produced between two ticks of another stream, for a consumer with its own rate, for example one that draws once per frame. It does not define simultaneity.
+
+### Departures from the calculus
+
+- A signal of the calculus has a value at every tick of its clock. A stream here may have none in a step, which is what lets `filter` and `sampledBy` drop steps without emitting a placeholder.
+- The calculus lets `interleave` take any merge function. Here it takes a monoid, which must be commutative; `declared` checks that on samples.
+- `switchTo` receives functions that build streams, not streams. A stream built in an earlier step may already have been deleted; one built in the step of the switch cannot have been.
+
+### What TypeScript cannot guarantee
+
+The calculus proves causality, productivity and the absence of implicit space leaks for programs that pass its type checker. TypeScript cannot check its typing rules. The machine refuses two violations when the code runs, by throwing: running a delayed computation that was deleted, which is what happens when a reference to a past stream is kept, and running one whose clock has not ticked. A closure that captures a large value and keeps it alive is not detected.
+
+An action that combines two different streams with an operation that is not commutative, such as `snapshot` applying a gain to a displacement, depends on which input arrives first. This is a property of the inputs, not a defect the machine can remove.
 
 ## Commands
 
