@@ -101,6 +101,44 @@ A **source** is a named stream of changes with its signature. A **port** is a na
 
 `fromPointer(machine, target)` declares the sources a pointer or a pen gives from the Pointer Events of a DOM target: `movement` (vector of 2, summed), `pressure` (scalar, maximum), `tilt` (vector of 2, larger of each component), `buttons` (boolean, or) and `wheel` (scalar, summed). It exposes movement and not position, because two positions have no commutative merge.
 
+## Example: a second stream sets the gain of a movement
+
+One hand moves a value; a continuous stream from the other hand sets the gain of that movement. The gain is a stream bound to a port, so the user can rebind it to another device while the program runs. This is `test/bimanual.test.ts`.
+
+```ts
+import { createMachine, createRouter, from, max, port, scalarType, signature, snapshot, source, vector, vectorType } from 'oldowan';
+
+const m = createMachine();
+const router = createRouter(m);
+
+const MOVEMENT = signature(vectorType(2), vector(2), [[1, 0], [-2, 3]]);
+const LEVEL = signature(scalarType, max, [0, 0.5]);
+
+const pointer = m.pushChannel<readonly number[]>('pointer');
+const knob = m.pushChannel<number>('knob');
+const pressure = m.pushChannel<number>('pressure');
+
+const delta = router.open(port('delta', MOVEMENT));
+const gain = router.open(port('gain', LEVEL));
+const scaled = snapshot(m, (d, g) => d.map((x) => x * g), delta.stream(), 1, gain.stream());
+m.output(scaled, (move) => console.log(move));
+
+delta.bind(source('pointer', MOVEMENT, () => from(m, pointer)));
+const toKnob = gain.bind(source('knob', LEVEL, () => from(m, knob)));
+
+knob.push(0.5);
+pointer.push([10, 0]); // [5, 0]
+
+// Rebind the gain to the pen's pressure while the program runs.
+if (toKnob.ok) toKnob.unbind();
+gain.bind(source('pressure', LEVEL, () => from(m, pressure)));
+pressure.push(3);
+pointer.push([10, 0]); // [30, 0]
+
+gain.bind(source('pointer', MOVEMENT, () => from(m, pointer)));
+// { ok: false, reason: 'type-mismatch', at: '$', why: 'vector of 2 where scalar is expected' }
+```
+
 ## Commands
 
 | Command | Effect |
