@@ -6,7 +6,7 @@ The library is planned in five layers. Only part of the first exists.
 
 | Layer | Content | State |
 |---|---|---|
-| 1 | Typed streams of changes with a declared merge | Merges (`src/monoid.ts`), the machine (`src/machine.ts`) and stream combinators (`src/signal.ts`) exist; run-time types do not yet |
+| 1 | Typed streams of changes with a declared merge | Merges (`src/monoid.ts`), the machine (`src/machine.ts`) and stream combinators (`src/signal.ts`) and run-time types (`src/type.ts`) exist |
 | 2 | Routing from input devices to actions, rebindable at run time | Not started |
 | 3 | Composition with feedback | Not started |
 | 4 | Constraints and bidirectional bindings | Not started |
@@ -78,6 +78,12 @@ The combinators are `from`, `map`, `filter`, `scan`, `interleave`, `snapshot`, `
 The calculus proves causality, productivity and the absence of implicit space leaks for programs that pass its type checker. TypeScript cannot check its typing rules. The machine refuses two violations when the code runs, by throwing: running a delayed computation that was deleted, which is what happens when a reference to a past stream is kept, and running one whose clock has not ticked. A closure that captures a large value and keeps it alive is not detected.
 
 An action that combines two different streams with an operation that is not commutative, such as `snapshot` applying a gain to a displacement, depends on which input arrives first. This is a property of the inputs, not a defect the machine can remove.
+
+## Types
+
+A binding between a source and a port is checked when it is made, so types are values. `scalarType`, `booleanType`, `vectorType(n)`, `setType(of)` and `recordType(fields)` each hold a shape and a test that a value has it. `compatible(source, port)` is structural: kinds must be equal, vectors must have the same length, and a record source must have every field the port expects; it may have more. A refusal gives the path of the first mismatch.
+
+`signature(type, merge, samples)` pairs a type with its merge. It throws when the merge breaks a law on the samples, or when a sample or a merged value does not have the type.
 
 ## Commands
 
