@@ -160,6 +160,33 @@ describe('a held substrate', () => {
     expect(value.holder()).toBeUndefined();
   });
 
+  it('is free again when the instrument that holds it is unbound, and stays held when another one is', () => {
+    const { value, hands, bind } = heldSetup();
+    const a = bind('a');
+    const b = bind('b');
+    hands.a.push(BEGIN);
+
+    if (b.ok) b.unbind();
+    expect(value.holder()).toBe('a');
+
+    if (a.ok) a.unbind();
+    expect(value.holder()).toBeUndefined();
+
+    bind('b');
+    hands.b.push(BEGIN);
+    hands.b.push(set(4));
+    expect(value.current()).toBe(4);
+  });
+
+  it('accepts an unbinding that comes after it was disposed', () => {
+    const { value, hands, bind } = heldSetup();
+    const a = bind('a');
+    hands.a.push(BEGIN);
+    value.dispose();
+
+    expect(() => a.ok && a.unbind()).not.toThrow();
+  });
+
   it('handles the grips of two instruments that arrive in one step in the order of their names', () => {
     // Both instruments are driven by one channel, so their grips reach the substrate in one step.
     const run = (order: readonly ('a' | 'b')[]): number => {

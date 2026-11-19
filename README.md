@@ -162,7 +162,7 @@ An instrument sends a held substrate one of four grips: `begin`, `apply` with a 
 
 - `begin` takes the hold when it is free.
 - `apply` is obeyed from the holder only. An instrument whose `begin` was refused does not take over when the holder ends.
-- `end` from the holder frees the hold.
+- `end` from the holder frees the hold. Unbinding the holder also frees it: an instrument that is dropped, or that leaves the substrate, does not keep it.
 - `once` is a single command with no gesture around it. It is obeyed while nobody else holds.
 
 `heldSubstrate` keeps the state in the machine, as the fold of the commands it obeyed. `heldPerformer` is for a state owned elsewhere and mutated in place, such as an application's document: it follows the same protocol and calls a function exactly once for each command it obeys. A fold with a side effect would run that effect once per consumer of the substrate's states.

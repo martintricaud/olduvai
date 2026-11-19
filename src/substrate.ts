@@ -6,7 +6,7 @@ import { bag, equalValues } from './monoid';
 import type { Monoid } from './monoid';
 import { port } from './routing';
 import type { BindVerdict, Bindable, Router } from './routing';
-import { filter, from, map, refine, scan } from './signal';
+import { filter, from, interleave, map, refine, scan } from './signal';
 import { compatible, opaqueType, signature } from './type';
 import type { Signature, Type } from './type';
 
@@ -140,13 +140,16 @@ const heldPort = <C>(m: Machine, router: Router, name: string, command: Type<C>)
     SAMPLE_BAGS,
   );
   const inlet = router.open(port(name, bags));
+  // An instrument that is unbound gives up its hold: its unbinding arrives as an `end` signed by it.
+  const departures = m.pushChannel<readonly Signed<C>[]>(`${name}:departures`);
+  let open = true;
   const target: Target = {
     name,
     // The instrument's type is compared with one grip; the port itself carries bags of signed grips.
     accept: (candidate) => {
       const fit = compatible(candidate.type, single);
       if (fit.ok === false) return { ok: false, reason: 'type-mismatch', at: fit.at, why: fit.why };
-      return inlet.bind({
+      const verdict = inlet.bind({
         name: candidate.name,
         type: bags.type,
         stream: () =>
@@ -156,9 +159,25 @@ const heldPort = <C>(m: Machine, router: Router, name: string, command: Type<C>)
             refine(m, single.is, candidate.stream()),
           ),
       });
+      if (verdict.ok === false) return verdict;
+      return {
+        ok: true,
+        unbind: () => {
+          verdict.unbind();
+          if (open) departures.push([{ by: candidate.name, grip: { kind: 'end' } }]);
+        },
+      };
     },
   };
-  return { target, grips: inlet.stream, close: inlet.close };
+  return {
+    target,
+    grips: (): Stream<readonly Signed<C>[]> => interleave(m, bags.merge, inlet.stream(), from(m, departures)),
+    close: (): void => {
+      open = false;
+      inlet.close();
+      departures.close();
+    },
+  };
 };
 
 /**
