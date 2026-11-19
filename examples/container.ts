@@ -2,7 +2,7 @@
  * Add and Delete over container substrates, carried over from brushetta (`src/lib/add.ts`, `delete.ts`).
  * A container holds elements, creates one of a kind it declares, and gives up the ones named.
  * The two instruments know no container: they read what the environment resolved under the pointer,
- * and send commands that any container obeys.
+ * and send commands that every container obeys.
  */
 import type { Instrument } from '../src/instrument';
 import { ABSENT, present } from '../src/machine';
@@ -73,9 +73,8 @@ export type ContainerInput =
   | { readonly kind: 'confirm' }
   | { readonly kind: 'cancel' };
 
-type Effect = Occurrence<Addressed<Grip<ContainerCommand>>>;
-
-const send = (to: string, command: ContainerCommand): Effect => present({ to, effect: { kind: 'once', command } });
+const send = (to: string, command: ContainerCommand): Occurrence<Addressed<Grip<ContainerCommand>>> =>
+  present({ to, effect: { kind: 'once', command } });
 
 /** What a widget draws for the instrument in hand. */
 export type Marks = {

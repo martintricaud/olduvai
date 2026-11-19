@@ -6,11 +6,11 @@ The library is planned in five layers. Only part of the first exists.
 
 | Layer | Content | State |
 |---|---|---|
-| 1 | Typed streams of changes with a declared merge | Merges (`src/monoid.ts`), the machine (`src/machine.ts`) and stream combinators (`src/signal.ts`) and run-time types (`src/type.ts`) exist |
-| 2 | Routing from input devices to actions, rebindable at run time | The router (`src/routing.ts`) and a Pointer Events adapter (`src/pointer.ts`) exist; no MIDI or HID adapter yet |
-| 3 | Composition with feedback | Not started |
+| 1 | Typed streams of changes with a declared merge | Built: merges (`src/monoid.ts`), the machine (`src/machine.ts`), stream combinators (`src/signal.ts`), run-time types (`src/type.ts`) |
+| 2 | Routing from input devices to actions, rebindable at run time | Built: the router (`src/routing.ts`) and a Pointer Events adapter (`src/pointer.ts`); no MIDI or HID adapter yet |
+| 3 | Composition with feedback | Not built as a general construct; a substrate's state is a fold, which is one feedback loop |
 | 4 | Constraints and bidirectional bindings | Not started |
-| 5 | Instrument lifecycle | Not started |
+| 5 | Instrument lifecycle | Built ahead of layers 3 and 4, to validate the stream layer on existing instruments: the instrument contract (`src/instrument.ts`), substrates and pick-up (`src/substrate.ts`) |
 
 ## Merges
 
@@ -138,6 +138,84 @@ pointer.push([10, 0]); // [30, 0]
 gain.bind(source('pointer', MOVEMENT, () => from(m, pointer)));
 // { ok: false, reason: 'type-mismatch', at: '$', why: 'vector of 2 where scalar is expected' }
 ```
+
+## Instruments and substrates
+
+An **instrument** is a state of its own and a pure transfer function. For each input, `transfer(input, attrs)` returns the next state and at most one effect for a target. It changes nothing itself. `run` folds it over a stream of inputs and gives two streams from that one run: the effects, and the successive states, which are what a representation of the instrument draws.
+
+A **substrate** accepts effects through a port of one of two kinds.
+
+| | Merged | Held |
+|---|---|---|
+| What it takes | Changes with a commutative merge | Commands of any type, including a function from state to state |
+| Who may act | Several instruments at once | One instrument at a time, between its `begin` and its `end` |
+| What makes the result defined | Every arrival order gives the same state | The hold excludes a second instrument |
+| Built with | `mergedSubstrate` | `heldSubstrate` |
+
+### The action law, and where a constraint goes
+
+On a merged substrate a commutative merge is not enough. The fold that applies changes must be an action of the merge: applying `a` then `b` must equal applying their merge. A fold that clamps breaks this. From 9 in [0, 10], +5 then −5 gives 5, and their merge, 0, gives 9. `mergedSubstrate` checks the law on samples and refuses such a fold. A constraint on a merged substrate must therefore be a projection of its state, which is the subject of layer 4. A held substrate may clamp what it obeys, since one instrument acts at a time.
+
+### Holding
+
+An instrument sends a held substrate one of four grips: `begin`, `apply` with a command, `end`, or `once` with a command.
+
+- `begin` takes the hold when it is free.
+- `apply` is obeyed from the holder only. An instrument whose `begin` was refused does not take over when the holder ends.
+- `end` from the holder frees the hold.
+- `once` is a single command with no gesture around it. It is obeyed while nobody else holds.
+
+A refused `begin` produces nothing on the port. An instrument learns of it only if its environment feeds the substrate's `holder()` back to it as an input. An instrument sends at most one grip per step.
+
+### Picking up and putting down
+
+`pickUp(machine, name, instrument, effectType, inputs, targets)` runs the instrument once and binds its effects to every target whose type is compatible with `effectType`. Each effect names the target it is for. It returns the targets that were bound, those that refused with the reason, the instrument's state, and `drop`. `drop` unbinds every target and stops the run; a later pick-up starts from the instrument's initial state.
+
+The instrument does not find its target itself yet. Its environment resolves what is under the pointer and puts it in the input.
+
+```ts
+import { clamp, createMachine, createRouter, endoType, from, gripType, heldSubstrate, linearChart, pickUp, scalarType } from 'oldowan';
+import { displaceHeld } from './examples/displace';
+import type { DisplaceInput } from './examples/displace';
+
+const m = createMachine();
+const ENDO = endoType(scalarType);
+
+// A slider from 0 to 1000, at 200, that one instrument at a time may move.
+const slider = heldSubstrate(m, createRouter(m), 'slider', ENDO, 200, (value: number, f: (v: number) => number) =>
+  clamp(0, 1000, f(value)),
+);
+
+const inputs = m.pushChannel<DisplaceInput>('hand');
+const hand = pickUp(m, 'hand', displaceHeld, gripType(ENDO), from(m, inputs), [slider]);
+hand.bound; // ['slider']
+
+const chart = linearChart([0, 1000], [0, 100]); // 10 values per pixel
+inputs.push({ kind: 'move', p: { x: 25, y: 0 } });
+inputs.push({ kind: 'press', target: { name: 'slider', chart, value: slider.current() } });
+inputs.push({ kind: 'move', p: { x: 35, y: 0 } });
+slider.current(); // 300
+slider.holder(); // 'hand'
+
+inputs.push({ kind: 'release' });
+hand.drop();
+```
+
+### Checking the lifecycle
+
+`lifecycleViolations(instrument, { inputs, engaged, depth })` explores the states the instrument reaches within `depth` of the sample inputs. It returns the states from which no engaged state can be reached, and those from which no state that is not engaged can be. Picking up and putting down are bind and unbind, which always succeed. The check explores samples and proves nothing about other inputs.
+
+### Validation cases
+
+The instruments that existed before the library are re-expressed in `examples/`, with the cases of their original tests carried over.
+
+| Case | Source | What it shows |
+|---|---|---|
+| `displaceHeld` on a held slider | `displacement-techniques-sandbox/packages/instrument` | The sandbox's behaviour, bounds included; a second instrument is refused while the first holds |
+| `displaceMerged` on a merged slider | the same gesture, sending differences | Two instruments move one substrate at once, with the same result for every interleaving of their moves |
+| `add` and `remove` on containers | `brushetta/src/lib/add.ts`, `delete.ts` | The same two instruments act on a container of layers and on a container of vertices; their marks (ghost, hovered, pending) are a function of their state |
+
+These cases do not cover the DOM or a real device: every test uses synthetic inputs. The sandbox and brushetta still use their own contracts.
 
 ## Commands
 
