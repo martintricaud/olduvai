@@ -145,7 +145,7 @@ const heldPort = <C>(m: Machine, router: Router, name: string, command: Type<C>)
     // The instrument's type is compared with one grip; the port itself carries bags of signed grips.
     accept: (candidate) => {
       const fit = compatible(candidate.type, single);
-      if (!fit.ok) return { ok: false, reason: 'type-mismatch', at: fit.at, why: fit.why };
+      if (fit.ok === false) return { ok: false, reason: 'type-mismatch', at: fit.at, why: fit.why };
       return inlet.bind({
         name: candidate.name,
         type: bags.type,

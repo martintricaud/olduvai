@@ -70,7 +70,7 @@ export const createRouter = (m: Machine, name = 'router') => {
     const bind = (candidate: Bindable): BindVerdict => {
       if (closed) return { ok: false, reason: 'closed' };
       const fit = compatible(candidate.type, opened.type);
-      if (!fit.ok) return { ok: false, reason: 'type-mismatch', at: fit.at, why: fit.why };
+      if (fit.ok === false) return { ok: false, reason: 'type-mismatch', at: fit.at, why: fit.why };
       if (bound.some((each) => each.name === candidate.name)) return { ok: false, reason: 'already-bound' };
       const line: Binding = { source: candidate.name, port: opened.name };
       rebind([...bound, candidate]);
