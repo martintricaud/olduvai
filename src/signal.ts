@@ -30,6 +30,13 @@ export const filter = <A>(m: Machine, keep: (a: A) => boolean, xs: Stream<A>): S
     };
   });
 
+/** For each value of `xs`, the value `f` gives for it, when it gives one. */
+export const filterMap = <A, B>(m: Machine, f: (a: A) => Occurrence<B>, xs: Stream<A>): Stream<B> =>
+  m.delay(xs.clock, () => {
+    const cell = m.adv(xs);
+    return { head: cell.head.present ? f(cell.head.value) : ABSENT, tail: filterMap(m, f, cell.tail) };
+  });
+
 /** The values of `xs` that pass the test `is`, typed by it. */
 export const refine = <A, B extends A>(m: Machine, is: (a: A) => a is B, xs: Stream<A>): Stream<B> =>
   m.delay(xs.clock, () => {

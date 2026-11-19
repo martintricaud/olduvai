@@ -4,3 +4,4 @@ export * from './signal';
 export * from './type';
 export * from './routing';
 export * from './pointer';
+export * from './instrument';
