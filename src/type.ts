@@ -40,6 +40,10 @@ export const opaqueType = <T>(name: string, is: (value: unknown) => value is T):
   is,
 });
 
+/** Functions from a value of `of` to a value of `of`. Only "is a function" can be tested at run time. */
+export const endoType = <T>(of: Type<T>): Type<(value: T) => T> =>
+  opaqueType(`endo ${JSON.stringify(of.shape)}`, (value): value is (value: T) => T => typeof value === 'function');
+
 export const vectorType = (length: number): Type<readonly number[]> => ({
   shape: { kind: 'vector', length },
   is: (value): value is readonly number[] =>

@@ -132,13 +132,31 @@ describe('a held substrate', () => {
     expect(value.holder()).toBe('a');
   });
 
-  it('obeys a command while nobody holds', () => {
+  it('obeys a single command sent with once while nobody holds, and not while another holds', () => {
     const { value, hands, bind } = heldSetup();
     bind('a');
+    bind('b');
 
-    hands.a.push(set(7));
-
+    hands.a.push({ kind: 'once', command: () => 7 });
     expect(value.current()).toBe(7);
+    expect(value.holder()).toBeUndefined();
+
+    hands.b.push(BEGIN);
+    hands.a.push({ kind: 'once', command: () => 8 });
+    expect(value.current()).toBe(7);
+  });
+
+  it('ignores a command applied by an instrument that did not begin, even once the holder has ended', () => {
+    const { value, hands, bind } = heldSetup();
+    bind('a');
+    bind('b');
+    hands.a.push(BEGIN);
+    hands.b.push(BEGIN);
+
+    hands.a.push(END);
+    hands.b.push(set(99));
+
+    expect(value.current()).toBe(0);
     expect(value.holder()).toBeUndefined();
   });
 
@@ -152,7 +170,7 @@ describe('a held substrate', () => {
         value.accept({
           name,
           type: grips,
-          stream: () => map(m, (): Grip<(n: number) => number> => ({ kind: 'apply', command: commands[name] }), from(m, shared)),
+          stream: () => map(m, (): Grip<(n: number) => number> => ({ kind: 'once', command: commands[name] }), from(m, shared)),
         });
       shared.push(0);
       return value.current();

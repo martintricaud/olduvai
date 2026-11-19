@@ -70,11 +70,15 @@ export const mergedSubstrate = <S, C>(
   };
 };
 
-/** What an instrument sends to a held substrate: it begins, sends commands, and ends. */
+/**
+ * What an instrument sends to a held substrate. Over a gesture it begins, applies commands, and ends.
+ * For a single command with no gesture around it, it sends `once`.
+ */
 export type Grip<C> =
   | { readonly kind: 'begin' }
   | { readonly kind: 'apply'; readonly command: C }
-  | { readonly kind: 'end' };
+  | { readonly kind: 'end' }
+  | { readonly kind: 'once'; readonly command: C };
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null;
@@ -85,7 +89,9 @@ export const gripType = <C>(command: Type<C>): Type<Grip<C>> =>
     `grip ${JSON.stringify(command.shape)}`,
     (value): value is Grip<C> =>
       isObject(value) &&
-      (value.kind === 'begin' || value.kind === 'end' || (value.kind === 'apply' && command.is(value.command))),
+      (value.kind === 'begin' ||
+        value.kind === 'end' ||
+        ((value.kind === 'apply' || value.kind === 'once') && command.is(value.command))),
   );
 
 type Signed<C> = { readonly by: string; readonly grip: Grip<C> };
@@ -99,7 +105,8 @@ const SAMPLE_BAGS: readonly (readonly Signed<never>[])[] = [
 
 /**
  * A substrate that obeys one instrument at a time. An instrument takes the hold with `begin` when it is
- * free, and frees it with `end`. A command is obeyed from the holder, or from anyone while nobody holds.
+ * free, and frees it with `end`. `apply` is obeyed from the holder only, so an instrument whose `begin` was
+ * refused does not take over when the holder ends. `once` is obeyed while nobody else holds.
  * The commands need no merge: the hold is what excludes concurrent inputs. When grips of several
  * instruments arrive in one step, they are handled in the order of the instruments' names.
  * An instrument sends at most one grip per step.
@@ -128,6 +135,8 @@ export const heldSubstrate = <S, C>(
       case 'end':
         return hold.holder === by ? { ...hold, holder: undefined } : hold;
       case 'apply':
+        return hold.holder === by ? { ...hold, value: act(hold.value, grip.command) } : hold;
+      case 'once':
         return hold.holder === undefined || hold.holder === by ? { ...hold, value: act(hold.value, grip.command) } : hold;
     }
   };
