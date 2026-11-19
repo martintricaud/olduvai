@@ -12,8 +12,11 @@ import { heldSubstrate } from './substrate';
 import type { Addressed, Grip } from './substrate';
 import { opaqueType } from './type';
 
-/** Where a new element goes: a position in the widget, and a rank among its elements. */
-export type Place = { readonly x: number; readonly y: number; readonly index: number };
+/**
+ * Where a new element goes: a position in the widget, and a rank among its elements.
+ * The rank is absent where the order of the elements on screen is not their order in the data.
+ */
+export type Place = { readonly x: number; readonly y: number; readonly index: number | undefined };
 
 export type Kind = { readonly id: string; readonly label: string };
 
@@ -53,7 +56,7 @@ export const containerSubstrate = <T>(
   const obey = (shelf: Shelf, command: ContainerCommand): Shelf => {
     if (command.kind === 'remove')
       return { ...shelf, items: shelf.items.filter((item) => !command.ids.includes(idOf(item))) };
-    const at = Math.max(0, Math.min(command.place.index, shelf.items.length));
+    const at = Math.max(0, Math.min(command.place.index ?? shelf.items.length, shelf.items.length));
     const item = create(command.of, command.place, `${name}-${shelf.made + 1}`);
     return { items: [...shelf.items.slice(0, at), item, ...shelf.items.slice(at)], made: shelf.made + 1 };
   };

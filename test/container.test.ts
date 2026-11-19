@@ -129,6 +129,14 @@ describe('Add', () => {
     expect(layers.items().length).toBe(1);
   });
 
+  it('adds at the end where the view gave no rank', () => {
+    const { layers, adding } = setup();
+
+    feed(adding, [pointer('down', { ...onLayers(0), place: { x: 0, y: 0, index: undefined } }), { kind: 'choose', of: 'vector' }]);
+
+    expect(kindsOf(layers.items())).toEqual(['raster', 'vector']);
+  });
+
   it('inserts at the end for an index past the last element', () => {
     const { layers, adding } = setup();
 

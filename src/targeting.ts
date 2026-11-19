@@ -92,6 +92,17 @@ export const viewViolations = (
     });
   });
 
+/**
+ * The rank a new element would take at a point: the number of places, among those the view shows,
+ * whose centre comes before the point along the view's axis. Meaningful only for an ordered view.
+ */
+export const rankAt = (view: View, x: number, y: number): number => {
+  const before = view.axis === 'y' ? y : x;
+  return view
+    .whereShown(view.under(rectRegion(view.rect())))
+    .filter((rect) => (view.axis === 'y' ? (rect.top + rect.bottom) / 2 : (rect.left + rect.right) / 2) < before).length;
+};
+
 /** The views of an interface, by the name of the container each shows. */
 export const createViews = () => {
   const views = new Map<string, View>();

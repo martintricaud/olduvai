@@ -173,7 +173,7 @@ A refused `begin` produces nothing on the port. An instrument learns of it only 
 
 `pickUp(machine, name, instrument, effectType, inputs, targets)` runs the instrument once and binds its effects to every target whose type is compatible with `effectType`. Each effect names the target it is for. It returns the targets that were bound, those that refused with the reason, the instrument's state, and `drop`. `drop` unbinds every target and stops the run; a later pick-up starts from the instrument's initial state.
 
-The instrument does not find its target itself yet. Its environment resolves what is under the pointer and puts it in the input.
+An instrument does not find its target itself: its input carries what is under the pointer. The Targeting section below describes how an application resolves that from its interface.
 
 ```ts
 import { clamp, createMachine, createRouter, endoType, from, gripType, heldSubstrate, linearChart, pickUp, scalarType } from 'oldowan';
@@ -218,6 +218,39 @@ The instruments that existed before the library are re-expressed against it, wit
 | `addInstrument` and `removeInstrument` on containers (`src/container.ts`, part of the library) | `brushetta/src/lib/add.ts`, `delete.ts` | The same two instruments act on a container of layers and on a container of vertices; their marks (ghost, hovered, pending) are a function of their state |
 
 These cases do not cover the DOM or a real device: every test uses synthetic inputs. The sandbox and brushetta still use their own contracts.
+
+## Targeting
+
+An instrument acts on what is under it, and shows marks where the data it holds is displayed. Both come from one relation that a widget declares: "this place on the screen shows this element". A widget declares it through a **view** with two functions.
+
+| Function | Gives | Used for |
+|---|---|---|
+| `under(region)` | The elements shown somewhere in the region | Finding the target; selection by touching |
+| `whereShown(ids)` | The places that show the elements named | Drawing marks |
+
+A region is a rectangle or a disc, and a point is a disc of radius 0. The library derives two more functions from a view; they are never supplied.
+
+| Function | Gives | Used for |
+|---|---|---|
+| `within(view, region)` | The elements shown only inside the region | Selection by enclosing |
+| `only(view, ids, x, y)` | Whether the point shows nothing outside the elements named | Limiting where an instrument may act |
+
+`viewViolations(view, regions, ids)` checks on samples that the two declared functions agree: an element is under a region exactly when a place that shows it meets the region. Like the other law checks, it proves nothing beyond the samples.
+
+A view also states whether the order of its elements on screen is their order in the data. Where it is not, a hit carries no rank, and Add adds at the end.
+
+### In a DOM
+
+`src/dom.ts` is the only module that knows the DOM. A widget marks the element that shows a container with `data-container`, and each element it shows with `data-element`.
+
+- `domView(root)` builds the view of such a widget.
+- `hitAt(views, target, x, y, kindsOf)` gives what is under a point, starting from the node the browser found there, so the widget in front answers. A widget that draws its elements itself, such as a canvas, registers a view written by hand and is asked through `under`.
+- `takePointer(target, views, kindsOf, onInput)` turns pointer events into the inputs of the container instruments. While attached, it takes the events aimed at a container's widget, so the widget's own controls do not act.
+- `nestingViolations(root)` reports the marks for which walking up from the pointer would give a wrong target.
+
+Measured in Chromium on rows 18 pixels high: finding what is under a point costs about 1 µs whatever the number of rows; scanning a rectangle costs 0.6 ms for 1000 rows and 2.7 ms for 5000.
+
+A data part is a container or one of its elements. A field of an element is not addressable yet.
 
 ## Commands
 

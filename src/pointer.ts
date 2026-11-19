@@ -6,7 +6,7 @@ import { from } from './signal';
 import { booleanType, scalarType, signature, vectorType } from './type';
 
 /** Reads a numeric field of a DOM event; a missing field gives 0. */
-const field = (event: Event, key: string): number => {
+export const numericField = (event: Event, key: string): number => {
   const value: unknown = Reflect.get(event, key);
   return typeof value === 'number' ? value : 0;
 };
@@ -44,14 +44,14 @@ export const fromPointer = (m: Machine, target: EventTarget, name = 'pointer') =
     [
       'pointermove',
       (event) => {
-        movement.push([field(event, 'movementX'), field(event, 'movementY')]);
-        pressure.push(field(event, 'pressure'));
-        tilt.push([Math.abs(field(event, 'tiltX')), Math.abs(field(event, 'tiltY'))]);
+        movement.push([numericField(event, 'movementX'), numericField(event, 'movementY')]);
+        pressure.push(numericField(event, 'pressure'));
+        tilt.push([Math.abs(numericField(event, 'tiltX')), Math.abs(numericField(event, 'tiltY'))]);
       },
     ],
-    ['pointerdown', (event) => buttons.push(field(event, 'buttons') !== 0)],
-    ['pointerup', (event) => buttons.push(field(event, 'buttons') !== 0)],
-    ['wheel', (event) => wheel.push(field(event, 'deltaY'))],
+    ['pointerdown', (event) => buttons.push(numericField(event, 'buttons') !== 0)],
+    ['pointerup', (event) => buttons.push(numericField(event, 'buttons') !== 0)],
+    ['wheel', (event) => wheel.push(numericField(event, 'deltaY'))],
   ];
   for (const [type, listener] of listeners) target.addEventListener(type, listener);
 

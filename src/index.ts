@@ -9,3 +9,4 @@ export * from './substrate';
 export * from './chart';
 export * from './container';
 export * from './targeting';
+export * from './dom';
