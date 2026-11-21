@@ -137,23 +137,39 @@ const POINTER: Readonly<Record<string, 'down' | 'move' | 'up'>> = {
   pointerup: 'up',
 };
 
+const capturesPointer = (value: unknown): value is { setPointerCapture(pointerId: number): void } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'setPointerCapture' in value &&
+  typeof value.setPointerCapture === 'function';
+
 /**
  * Feeds `onInput` the pointer inputs of the container instruments, read from `target`.
  * While attached, an event aimed at a container's widget is taken: the widget's own controls do not act.
  * The listeners are in the capture phase, so they run before the widget's. Returns the function that detaches.
+ * `accepts` limits what is taken: an event whose hit it refuses is left alone and passed on with no hit.
+ * With `capture`, the node pressed keeps receiving the pointer until the release, wherever the pointer
+ * goes; the hits of the moves are then those of that node.
  */
 export const takePointer = (
   target: EventTarget,
   views: Views,
   kindsOf: (container: string) => readonly Kind[],
   onInput: (input: ContainerInput) => void,
+  options: { readonly accepts?: (hit: Hit) => boolean; readonly capture?: boolean } = {},
 ): (() => void) => {
   const hitOf = (event: Event): Hit | undefined => {
     if (!isMarked(event.target)) return undefined;
     const hit = hitAt(views, event.target, numericField(event, 'clientX'), numericField(event, 'clientY'), kindsOf);
-    if (hit !== undefined) {
-      event.preventDefault();
-      event.stopPropagation();
+    if (hit === undefined || options.accepts?.(hit) === false) return undefined;
+    event.preventDefault();
+    event.stopPropagation();
+    if (options.capture === true && event.type === 'pointerdown' && capturesPointer(event.target)) {
+      try {
+        event.target.setPointerCapture(numericField(event, 'pointerId'));
+      } catch {
+        // A synthetic event can carry a pointer the browser does not know; the press works without capture.
+      }
     }
     return hit;
   };

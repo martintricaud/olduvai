@@ -1,9 +1,11 @@
 /**
  * Add and Delete over container substrates.
  * A container holds elements, creates one of a kind it declares, and gives up the ones named.
+ * A container whose elements have a position also moves the one named.
  * The two instruments know no container: they read what the environment resolved under the pointer,
  * and send commands that every container obeys.
  */
+import type { Endo, Pt } from './displacement';
 import type { Instrument } from './instrument';
 import { ABSENT, present } from './machine';
 import type { Machine, Occurrence } from './machine';
@@ -30,19 +32,23 @@ export type Hit = {
 
 export type ContainerCommand =
   | { readonly kind: 'add'; readonly of: string; readonly place: Place }
-  | { readonly kind: 'remove'; readonly ids: readonly string[] };
+  | { readonly kind: 'remove'; readonly ids: readonly string[] }
+  /** `to` gives the element's next position from its current one, in the container's coordinates. */
+  | { readonly kind: 'move'; readonly id: string; readonly to: Endo<Pt> };
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null;
 
 export const containerCommandType = opaqueType(
   'container command',
-  (value): value is ContainerCommand => isObject(value) && (value.kind === 'add' || value.kind === 'remove'),
+  (value): value is ContainerCommand =>
+    isObject(value) && (value.kind === 'add' || value.kind === 'remove' || value.kind === 'move'),
 );
 
 /**
  * A container of items. `create` builds an item of a kind at a place, under the id it is given;
- * `idOf` reads an item's id back. Commands are obeyed one instrument at a time.
+ * `idOf` reads an item's id back. `moved` gives an item its next position; a container without it
+ * ignores a `move`. Commands are obeyed one instrument at a time.
  */
 export const containerSubstrate = <T>(
   m: Machine,
@@ -51,11 +57,16 @@ export const containerSubstrate = <T>(
   initial: readonly T[],
   create: (kind: string, place: Place, id: string) => T,
   idOf: (item: T) => string,
+  moved?: (item: T, to: Endo<Pt>) => T,
 ) => {
   type Shelf = { readonly items: readonly T[]; readonly made: number };
   const obey = (shelf: Shelf, command: ContainerCommand): Shelf => {
     if (command.kind === 'remove')
       return { ...shelf, items: shelf.items.filter((item) => !command.ids.includes(idOf(item))) };
+    if (command.kind === 'move')
+      return moved === undefined
+        ? shelf
+        : { ...shelf, items: shelf.items.map((item) => (idOf(item) === command.id ? moved(item, command.to) : item)) };
     const at = Math.max(0, Math.min(command.place.index ?? shelf.items.length, shelf.items.length));
     const item = create(command.of, command.place, `${name}-${shelf.made + 1}`);
     return { items: [...shelf.items.slice(0, at), item, ...shelf.items.slice(at)], made: shelf.made + 1 };

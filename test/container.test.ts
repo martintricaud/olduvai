@@ -324,3 +324,47 @@ describe('lifecycle', () => {
     });
   });
 });
+
+describe('a move command', () => {
+  const setupPlaced = (moved?: (vertex: Vertex, to: (at: { x: number; y: number }) => { x: number; y: number }) => Vertex) => {
+    const m = createMachine();
+    const vertices = containerSubstrate<Vertex>(
+      m,
+      createRouter(m),
+      'vertices',
+      [
+        { id: 'p', x: 1, y: 2 },
+        { id: 'q', x: 5, y: 5 },
+      ],
+      (_kind, place, id) => ({ id, x: place.x, y: place.y }),
+      (vertex) => vertex.id,
+      moved,
+    );
+    const commands = m.pushChannel<unknown>('commands');
+    vertices.accept({ name: 'hand', type: GRIPS, stream: () => from(m, commands) });
+    return { vertices, commands };
+  };
+  const shift = { kind: 'once', command: { kind: 'move', id: 'p', to: (at: { x: number; y: number }) => ({ x: at.x + 10, y: at.y - 1 }) } };
+
+  it('gives the element named its next position, and leaves the others', () => {
+    const { vertices, commands } = setupPlaced((vertex, to) => ({ ...vertex, ...to(vertex) }));
+
+    commands.push(shift);
+
+    expect(vertices.items()).toEqual([
+      { id: 'p', x: 11, y: 1 },
+      { id: 'q', x: 5, y: 5 },
+    ]);
+  });
+
+  it('is ignored by a container whose elements have no position', () => {
+    const { vertices, commands } = setupPlaced();
+
+    commands.push(shift);
+
+    expect(vertices.items()).toEqual([
+      { id: 'p', x: 1, y: 2 },
+      { id: 'q', x: 5, y: 5 },
+    ]);
+  });
+});

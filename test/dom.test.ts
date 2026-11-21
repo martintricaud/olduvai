@@ -221,6 +221,41 @@ describe('takePointer', () => {
     expect(move.defaultPrevented).toBe(false);
   });
 
+  it('leaves alone an event whose hit the filter refuses, and passes it on with no hit', () => {
+    const made = list();
+    const views = createViews();
+    views.register(domView(made.root));
+    const inputs: ContainerInput[] = [];
+    takePointer(made.rows[1], views, kindsOf, (input) => inputs.push(input), { accepts: (hit) => hit.element === 'row-0' });
+    const down = pointerEvent('pointerdown', 120, 70);
+    const click = pointerEvent('click', 120, 70);
+
+    made.rows[1].dispatchEvent(down);
+    made.rows[1].dispatchEvent(click);
+
+    expect(inputs).toEqual([{ kind: 'down', hit: undefined, x: 120, y: 70 }]);
+    expect([down.defaultPrevented, click.defaultPrevented]).toEqual([false, false]);
+  });
+
+  it('captures the pointer on the node pressed when asked to, and only for a press it takes', () => {
+    const made = list();
+    const views = createViews();
+    views.register(domView(made.root));
+    const captured: number[] = [];
+    const row = Object.assign(made.rows[1], { setPointerCapture: (id: number) => void captured.push(id) });
+    const press = (): Event => Object.assign(pointerEvent('pointerdown', 120, 70), { pointerId: 7 });
+
+    const release = takePointer(row, views, kindsOf, () => {}, { capture: true });
+    row.dispatchEvent(press());
+    row.dispatchEvent(Object.assign(pointerEvent('pointermove', 121, 70), { pointerId: 7 }));
+    release();
+    expect(captured).toEqual([7]);
+
+    takePointer(row, views, kindsOf, () => {}, { capture: true, accepts: () => false });
+    row.dispatchEvent(press());
+    expect(captured).toEqual([7]);
+  });
+
   it('stops listening once released', () => {
     const { rows, inputs, release } = setup();
 

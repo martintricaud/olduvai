@@ -215,6 +215,8 @@ A channel's name is free again once the channel is closed. Computations wait on 
 
 `displacementInstrument(definition)` runs any such instrument against held targets, with no change to its transfer function. A press on a target begins the hold, each later input applies the function the transfer returned, and the release ends the hold. Its input carries the name of the target the instrument holds, which the environment knows; a second kind of input converts the points of the state to another frame.
 
+`displacementOnPlane(definition)` runs the same instruments against the elements of a container whose elements have a position, such as the vertices of a drawing or the panels of an interface. A position has one number per screen axis. The instrument runs once per axis, with no change to its transfer function: each run receives the pointer with its own axis first and the element's number along that axis. The two functions the runs return make one function on the position, which the container receives as a `move` command. An element that moves along one axis only gives the other run no target. The container is held from the press to the release. `marksOfDisplacement` gives the mark of the element held, or of the element under the pointer.
+
 ### Checking the lifecycle
 
 `lifecycleViolations(instrument, { inputs, engaged, depth })` explores the states the instrument reaches within `depth` of the sample inputs. It returns the states from which no engaged state can be reached, and those from which no state that is not engaged can be. Picking up and putting down are bind and unbind, which always succeed. The check explores samples and proves nothing about other inputs.
@@ -257,7 +259,7 @@ A view also states whether the order of its elements on screen is their order in
 
 - `domView(root)` builds the view of such a widget.
 - `hitAt(views, target, x, y, kindsOf)` gives what is under a point, starting from the node the browser found there, so the widget in front answers. A widget that draws its elements itself, such as a canvas, registers a view written by hand and is asked through `under`.
-- `takePointer(target, views, kindsOf, onInput)` turns pointer events into the inputs of the container instruments. While attached, it takes the events aimed at a container's widget, so the widget's own controls do not act.
+- `takePointer(target, views, kindsOf, onInput, options)` turns pointer events into the inputs of the container instruments. While attached, it takes the events aimed at a container's widget, so the widget's own controls do not act. The option `accepts` limits what it takes: an event whose hit `accepts` refuses is left alone. The option `capture` keeps the pointer on the node pressed until the release.
 - `nestingViolations(root)` reports the marks for which walking up from the pointer would give a wrong target.
 
 Measured in Chromium on rows 18 pixels high: finding what is under a point costs about 1 µs whatever the number of rows; scanning a rectangle costs 0.6 ms for 1000 rows and 2.7 ms for 5000.
