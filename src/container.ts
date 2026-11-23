@@ -1,7 +1,8 @@
 /**
  * Add and Delete over container substrates.
  * A container holds elements, creates one of a kind it declares, and gives up the ones named.
- * A container whose elements have a position also moves the one named.
+ * A container whose elements have a position also moves the one named, and one whose elements carry a
+ * text also writes the one named.
  * The two instruments know no container: they read what the environment resolved under the pointer,
  * and send commands that every container obeys.
  */
@@ -34,7 +35,9 @@ export type ContainerCommand =
   | { readonly kind: 'add'; readonly of: string; readonly place: Place }
   | { readonly kind: 'remove'; readonly ids: readonly string[] }
   /** `to` gives the element's next position from its current one, in the container's coordinates. */
-  | { readonly kind: 'move'; readonly id: string; readonly to: Endo<Pt> };
+  | { readonly kind: 'move'; readonly id: string; readonly to: Endo<Pt> }
+  /** The element decides what the text means to it, and may refuse it. */
+  | { readonly kind: 'write'; readonly id: string; readonly text: string };
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null;
@@ -42,13 +45,15 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
 export const containerCommandType = opaqueType(
   'container command',
   (value): value is ContainerCommand =>
-    isObject(value) && (value.kind === 'add' || value.kind === 'remove' || value.kind === 'move'),
+    isObject(value) &&
+    (value.kind === 'add' || value.kind === 'remove' || value.kind === 'move' || value.kind === 'write'),
 );
 
 /**
  * A container of items. `create` builds an item of a kind at a place, under the id it is given;
  * `idOf` reads an item's id back. `moved` gives an item its next position; a container without it
- * ignores a `move`. Commands are obeyed one instrument at a time.
+ * ignores a `move`. `written` gives an item the text it is sent; a container without it ignores a `write`.
+ * Commands are obeyed one instrument at a time.
  */
 export const containerSubstrate = <T>(
   m: Machine,
@@ -58,6 +63,7 @@ export const containerSubstrate = <T>(
   create: (kind: string, place: Place, id: string) => T,
   idOf: (item: T) => string,
   moved?: (item: T, to: Endo<Pt>) => T,
+  written?: (item: T, text: string) => T,
 ) => {
   type Shelf = { readonly items: readonly T[]; readonly made: number };
   const obey = (shelf: Shelf, command: ContainerCommand): Shelf => {
@@ -67,6 +73,10 @@ export const containerSubstrate = <T>(
       return moved === undefined
         ? shelf
         : { ...shelf, items: shelf.items.map((item) => (idOf(item) === command.id ? moved(item, command.to) : item)) };
+    if (command.kind === 'write')
+      return written === undefined
+        ? shelf
+        : { ...shelf, items: shelf.items.map((item) => (idOf(item) === command.id ? written(item, command.text) : item)) };
     const at = Math.max(0, Math.min(command.place.index ?? shelf.items.length, shelf.items.length));
     const item = create(command.of, command.place, `${name}-${shelf.made + 1}`);
     return { items: [...shelf.items.slice(0, at), item, ...shelf.items.slice(at)], made: shelf.made + 1 };

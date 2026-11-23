@@ -12,3 +12,4 @@ export * from './container';
 export * from './targeting';
 export * from './dom';
 export * from './displacement';
+export * from './type-instrument';

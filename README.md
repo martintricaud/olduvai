@@ -232,6 +232,10 @@ A numeric target declares a `Domain`: the set of numbers its value belongs to, a
 
 A domain is not yet a run-time type: a binding still checks only that a value is a scalar.
 
+### Type
+
+`typeInstrument` holds a text. Its inputs add a character, remove the last one, or remove them all. A press on an element sends the text to the element's container in a `write` command, the fourth command a container obeys; the element decides what the text means to it. After a press that sent the text, the text stays, so that it can be sent to another element, and the next character replaces it. `marksOfType` names the element a press would write to.
+
 ### Checking the lifecycle
 
 `lifecycleViolations(instrument, { inputs, engaged, depth })` explores the states the instrument reaches within `depth` of the sample inputs. It returns the states from which no engaged state can be reached, and those from which no state that is not engaged can be. Picking up and putting down are bind and unbind, which always succeed. The check explores samples and proves nothing about other inputs.

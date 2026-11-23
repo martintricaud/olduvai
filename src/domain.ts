@@ -11,7 +11,7 @@ export const DOMAIN_TRACK = 200;
 
 export type Domain = {
   readonly name: string;
-  /** The member that stands for `v`. Applying it twice gives the same result as applying it once. */
+  /** The member that stands for `v`. A second application changes nothing. */
   readonly into: (v: number) => number;
   /** How far a value moves per pixel of drag. A bound is infinite where the domain has no end. */
   readonly chart: Chart<number>;
@@ -48,7 +48,7 @@ export const interval = (min: number, max: number, track = DOMAIN_TRACK): Domain
 });
 
 /**
- * The reals from `min` to `max`, for a quantity compared by ratio, such as a scale. `min` must be
+ * The reals from `min` to `max`, for a quantity compared by ratio (a scale, a speed). `min` must be
  * positive. A drag of equal length multiplies by an equal factor; `track` pixels cover the interval.
  */
 export const ratio = (min: number, max: number, track = DOMAIN_TRACK): Domain => {
@@ -64,7 +64,7 @@ export const ratio = (min: number, max: number, track = DOMAIN_TRACK): Domain =>
   };
 };
 
-/** The integers of `of`. A drag moves as in `of`; `into` rounds. */
+/** The integers of `of`. A drag moves by the chart of `of`; `into` rounds. */
 export const whole = (of: Domain): Domain => {
   const [lowest, highest] = [Math.ceil(of.chart.bounds[0]), Math.floor(of.chart.bounds[1])];
   return {
