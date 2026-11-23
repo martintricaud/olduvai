@@ -217,6 +217,21 @@ A channel's name is free again once the channel is closed. Computations wait on 
 
 `displacementOnPlane(definition)` runs the same instruments against the elements of a container whose elements have a position, such as the vertices of a drawing or the panels of an interface. A position has one number per screen axis. The instrument runs once per axis, with no change to its transfer function: each run receives the pointer with its own axis first and the element's number along that axis. The two functions the runs return make one function on the position, which the container receives as a `move` command. An element that moves along one axis only gives the other run no target. The container is held from the press to the release. `marksOfDisplacement` gives the mark of the element held, or of the element under the pointer.
 
+### Domains
+
+A numeric target declares a `Domain`: the set of numbers its value belongs to, and how a drag moves through that set. A domain has a name, a function `into` that gives the member that stands for any number, and a chart that says how far a value moves per pixel of drag. A displacement instrument reads the chart and computes a number; the target applies `into` to that number, because the instrument does not know the set.
+
+| Constructor | Set | A drag of equal length |
+|---|---|---|
+| `reals(step)` | every real number | adds an equal amount |
+| `atLeast(min, step)` | the reals from `min` up | adds an equal amount, and stops at `min` |
+| `interval(min, max)` | the reals from `min` to `max` | adds an equal amount; 200 pixels cover the interval |
+| `ratio(min, max)` | the same set, for a quantity compared by ratio | multiplies by an equal factor; 200 pixels cover the interval |
+| `whole(domain)` | the integers of another domain | as that domain, then rounded |
+| `cyclic(n)` | the integers modulo `n` | adds an equal amount and continues from 0 past `n - 1`; 200 pixels make one turn |
+
+A domain is not yet a run-time type: a binding still checks only that a value is a scalar.
+
 ### Checking the lifecycle
 
 `lifecycleViolations(instrument, { inputs, engaged, depth })` explores the states the instrument reaches within `depth` of the sample inputs. It returns the states from which no engaged state can be reached, and those from which no state that is not engaged can be. Picking up and putting down are bind and unbind, which always succeed. The check explores samples and proves nothing about other inputs.

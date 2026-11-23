@@ -7,6 +7,7 @@ export * from './pointer';
 export * from './instrument';
 export * from './substrate';
 export * from './chart';
+export * from './domain';
 export * from './container';
 export * from './targeting';
 export * from './dom';
