@@ -366,11 +366,11 @@ A data part is a container or one of its elements. A field of an element is not 
 | `claim`, `claimed` | The containers that the instrument in hand acts on itself, and that a default instrument therefore leaves |
 | `targets()` | The held targets created so far, for `pickUp` |
 | `registerView`, `listen` | Declare a view, and feed an instrument the pointer inputs of `takePointer` over those views |
-| `displacement(name, definition)` | Hosts a displacement instrument over the containers whose elements have a position (see below) |
+| `displacement(name, definition, options)` | Hosts a displacement instrument over the containers whose elements have a position (see below) |
 
 The option `onWrite` receives, after each `write` command, whether the element took the text.
 
-`displacement(name, definition)` runs `displacementOnPlane(definition)` and returns four functions.
+`displacement(name, definition, options)` runs `displacementOnPlane(definition)` and returns four functions. The option `radius` is the radius of the instrument's footprint, as for `takePointer`.
 
 - `attach(target, show)` picks the instrument up onto `targets()` and listens to the pointer on `target`. `show` receives the instrument's marks while it is selected. It returns the function that puts the instrument down.
 - `select()` makes the instrument take every container whose elements have a position, and returns the function that deselects it. Before that, it takes only the containers registered with `always`. It never takes a claimed container.
