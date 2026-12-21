@@ -10,7 +10,7 @@ The library is planned in five layers.
 | 2 | Routing from input devices to actions, rebindable at run time | Built: the router (`src/routing.ts`) and a Pointer Events adapter (`src/pointer.ts`); no MIDI or HID adapter yet |
 | 3 | Composition with feedback | Not built as a general construct; a substrate's state is a fold, which is one feedback loop |
 | 4 | Constraints and bidirectional bindings | Built: settling (`src/constraint.ts`), and a substrate whose values are related by rules and links (`src/constrained.ts`) |
-| 5 | Instrument lifecycle | Built ahead of layers 3 and 4, to validate the stream layer on existing instruments: the instrument contract (`src/instrument.ts`), substrates and pick-up (`src/substrate.ts`), and the Add and Delete instruments over containers (`src/container.ts`) |
+| 5 | Instrument lifecycle | Built ahead of layers 3 and 4, to validate the stream layer on existing instruments: the instrument contract (`src/instrument.ts`), substrates and pick-up (`src/substrate.ts`), the Add and Delete instruments over containers (`src/container.ts`), and the hosting of instruments in an application (`src/host.ts`) |
 
 ## Merges
 
@@ -345,6 +345,31 @@ A view also states whether the order of its elements on screen is their order in
 Measured in Chromium on rows 18 pixels high: finding what is under a point costs about 1 µs whatever the number of rows; scanning a rectangle costs 0.6 ms for 1000 rows and 2.7 ms for 5000.
 
 A data part is a container or one of its elements. A field of an element is not addressable yet.
+
+## Hosting
+
+`createHost(options)` in `src/host.ts` gathers what an application needs to host instruments over containers whose state it owns. Each call returns a new host, and two hosts share no state.
+
+| Member | What it holds or does |
+|---|---|
+| `machine`, `router`, `views` | One machine, its router, and the views of the interface |
+| `registerContainer`, `registerPlaced`, `registerWritten` | Register a container under a name by what it can do: create and remove elements, move an element that has a position, or write a text to an element. The host creates the held target of that name, which performs each command it obeys on the container registered under the name at that moment |
+| `enrol`, `enrolPlaced`, `enrolWritten`, and the lookups `enrolled`, `holds`, `placedIn`, `writtenIn`, `writtenNames` | The registries alone, with no target. Each registration returns its disposer, which removes the entry unless a later one has replaced it |
+| `claim`, `claimed` | The containers that the instrument in hand acts on itself, and that a default instrument therefore leaves |
+| `targets()` | The held targets created so far, for `pickUp` |
+| `registerView`, `listen` | Declare a view, and feed an instrument the pointer inputs of `takePointer` over those views |
+| `displacement(name, definition)` | Hosts a displacement instrument over the containers whose elements have a position (see below) |
+
+The option `onWrite` receives, after each `write` command, whether the element took the text.
+
+`displacement(name, definition)` runs `displacementOnPlane(definition)` and returns four functions.
+
+- `attach(target, show)` picks the instrument up onto `targets()` and listens to the pointer on `target`. `show` receives the instrument's marks while it is selected. It returns the function that puts the instrument down.
+- `select()` makes the instrument take every container whose elements have a position, and returns the function that deselects it. Before that, it takes only the containers registered with `always`. It never takes a claimed container.
+- `takes(hit)` says whether the instrument takes a hit.
+- `input(input)` feeds the instrument one pointer input directly, as `listen` does.
+
+At a press, an element whose container gives no chart moves one pixel of its view per pixel of the pointer.
 
 ## Commands
 
