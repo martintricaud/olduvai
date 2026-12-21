@@ -6,6 +6,7 @@ export * from './routing';
 export * from './pointer';
 export * from './instrument';
 export * from './substrate';
+export * from './constraint';
 export * from './chart';
 export * from './domain';
 export * from './container';
