@@ -7,6 +7,8 @@ export * from './pointer';
 export * from './instrument';
 export * from './substrate';
 export * from './constraint';
+export * from './constrained';
+export * from './contract';
 export * from './chart';
 export * from './domain';
 export * from './container';

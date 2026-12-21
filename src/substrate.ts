@@ -100,7 +100,7 @@ export const gripType = <C>(command: Type<C>): Type<Grip<C>> =>
         ((value.kind === 'apply' || value.kind === 'once') && command.is(value.command))),
   );
 
-type Signed<C> = { readonly by: string; readonly grip: Grip<C> };
+export type Signed<C> = { readonly by: string; readonly grip: Grip<C> };
 
 const byName = (a: Signed<unknown>, b: Signed<unknown>): number => (a.by < b.by ? -1 : a.by > b.by ? 1 : 0);
 
@@ -115,7 +115,7 @@ const SAMPLE_BAGS: readonly (readonly Signed<never>[])[] = [
  * holder only, so an instrument whose `begin` was refused does not take over when the holder ends.
  * `once` is obeyed while nobody else holds.
  */
-const admit = <C>(
+export const admit = <C>(
   holder: string | undefined,
   { by, grip }: Signed<C>,
 ): { readonly holder: string | undefined; readonly obeyed: Occurrence<C> } => {
@@ -132,7 +132,7 @@ const admit = <C>(
 };
 
 /** The port of a held target, and the function that binds an instrument's grips to it. */
-const heldPort = <C>(m: Machine, router: Router, name: string, command: Type<C>) => {
+export const heldPort = <C>(m: Machine, router: Router, name: string, command: Type<C>) => {
   const single = gripType(command);
   const bags = signature(
     opaqueType(`grips ${JSON.stringify(command.shape)}`, (value): value is readonly Signed<C>[] => Array.isArray(value)),
