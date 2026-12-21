@@ -4,7 +4,7 @@
  */
 import type { ContainerInput, Hit, Kind } from './container';
 import { numericField } from './pointer';
-import { meets, pointRegion, rankAt } from './targeting';
+import { nearest, rankAt } from './targeting';
 import type { Rect, View, Views } from './targeting';
 
 /** What this module reads of a DOM element, so that a plain object can stand for one in a test. */
@@ -30,18 +30,16 @@ export const domView = (
 ): View => {
   const name = root.getAttribute('data-container');
   if (name === null) throw new Error('the root of a DOM view carries no data-container attribute');
-  const shown = (): readonly (readonly [string, Rect])[] =>
-    Array.from(root.querySelectorAll('[data-element]')).flatMap((node): (readonly [string, Rect])[] => {
-      const id = node.getAttribute('data-element');
-      return id === null ? [] : [[id, boxOf(node)]];
-    });
   return {
     name,
     rect: () => boxOf(root),
+    graph: () =>
+      Array.from(root.querySelectorAll('[data-element]')).flatMap((node): (readonly [string, Rect])[] => {
+        const id = node.getAttribute('data-element');
+        return id === null ? [] : [[id, boxOf(node)]];
+      }),
     ordered: options.ordered ?? true,
     axis: options.axis ?? 'y',
-    under: (region) => [...new Set(shown().flatMap(([id, rect]) => (meets(region, rect) ? [id] : [])))],
-    whereShown: (ids) => shown().flatMap(([id, rect]) => (ids.includes(id) ? [rect] : [])),
   };
 };
 
@@ -80,7 +78,8 @@ export const nestingViolations = (root: Marked): readonly NestingViolation[] => 
 /**
  * What is under a point, for the container instruments. `target` is the node the browser found at the
  * point, so the widget in front is the one that answers. `kindsOf` gives what a container can create
- * now: that belongs to the substrate, not to its view.
+ * now: that belongs to the substrate, not to its view. `radius` is the reach of the instrument around the
+ * point, for a view that draws its elements itself.
  */
 export const hitAt = (
   views: Views,
@@ -88,6 +87,7 @@ export const hitAt = (
   clientX: number,
   clientY: number,
   kindsOf: (container: string) => readonly Kind[],
+  radius = 0,
 ): Hit | undefined => {
   let marked: string | undefined;
   for (let node: Marked | null = target; node !== null; node = node.parentElement) {
@@ -101,11 +101,11 @@ export const hitAt = (
       container: name,
       kinds: kindsOf(name),
       // A view that draws its elements itself has no node per element, and is asked.
-      element: marked ?? view.under(pointRegion(clientX, clientY))[0],
+      element: marked ?? nearest(view, { kind: 'disc', x: clientX, y: clientY, radius }),
       place: {
         x: clientX - frame.left,
         y: clientY - frame.top,
-        index: view.ordered ? rankAt(view, clientX, clientY) : undefined,
+        index: view.ordered === true ? rankAt(view, clientX, clientY) : undefined,
       },
     };
   }
@@ -149,18 +149,21 @@ const capturesPointer = (value: unknown): value is { setPointerCapture(pointerId
  * The listeners are in the capture phase, so they run before the widget's. Returns the function that detaches.
  * `accepts` limits what is taken: an event whose hit it refuses is left alone and passed on with no hit.
  * With `capture`, the node pressed keeps receiving the pointer until the release, wherever the pointer
- * goes; the hits of the moves are then those of that node.
+ * goes; the hits of the moves are then those of that node. `radius`, 0 by default, is the radius of the
+ * instrument's footprint, a disc around the pointer.
  */
 export const takePointer = (
   target: EventTarget,
   views: Views,
   kindsOf: (container: string) => readonly Kind[],
   onInput: (input: ContainerInput) => void,
-  options: { readonly accepts?: (hit: Hit) => boolean; readonly capture?: boolean } = {},
+  options: { readonly accepts?: (hit: Hit) => boolean; readonly capture?: boolean; readonly radius?: number } = {},
 ): (() => void) => {
   const hitOf = (event: Event): Hit | undefined => {
     if (!isMarked(event.target)) return undefined;
-    const hit = hitAt(views, event.target, numericField(event, 'clientX'), numericField(event, 'clientY'), kindsOf);
+    const x = numericField(event, 'clientX');
+    const y = numericField(event, 'clientY');
+    const hit = hitAt(views, event.target, x, y, kindsOf, options.radius);
     if (hit === undefined || options.accepts?.(hit) === false) return undefined;
     event.preventDefault();
     event.stopPropagation();

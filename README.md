@@ -315,31 +315,39 @@ Beginning and ending a hold never call the solver. Relations without a solution 
 
 ## Targeting
 
-An instrument acts on what is under it, and shows marks where the data it holds is displayed. Both come from one relation that a widget declares: "this place on the screen shows this element". A widget declares it through a **view** with two functions.
+An instrument acts on what is under it, and shows marks where the data it holds is displayed. Both come from one relation that a widget declares through a **view**: its `graph()`, a list of pairs of an element and a rectangle that draws it. An element drawn in several places has a pair for each. A view lists only the elements it draws.
 
-| Function | Gives | Used for |
-|---|---|---|
-| `under(region)` | The elements shown somewhere in the region | Finding the target; selection by touching |
-| `whereShown(ids)` | The places that show the elements named | Drawing marks |
+The graph denotes a correspondence F from the elements a view draws to the points of the plane: F(i) is the union of the rectangles paired with i. Its converse F˘ goes from the plane to the elements: F˘(p) is the set of elements with a rectangle that holds the point p. The library derives four operators from the graph: the image and the upper inverse of each of the two correspondences. A view never supplies them.
 
-A region is a rectangle or a disc, and a point is a disc of radius 0. The library derives two more functions from a view; they are never supplied.
+| Operator | Meaning, for a set of elements J and a region A | Gives | Used for |
+|---|---|---|---|
+| `correspondence(view).image(ids)` | F[J], the union of F(i) for i in J | The rectangles of the elements named | Drawing marks |
+| `correspondence(view).upperInverse(region)` | F⁺(A) = { i : F(i) ⊆ A } | The elements whose every rectangle lies in the region | Selection by enclosing |
+| `converse(view).image(region)` | F˘[A] = { i : F(i) meets A } | The elements with a rectangle that meets the region | Finding the target; selection by touching |
+| `converse(view).upperInverse(ids)` | F˘⁺(J) = { p : F˘(p) ⊆ J } | A test on a point: every element drawn there is among those named | Limiting where an instrument may act |
 
-| Function | Gives | Used for |
-|---|---|---|
-| `within(view, region)` | The elements shown only inside the region | Selection by enclosing |
-| `only(view, ids, x, y)` | Whether the point shows nothing outside the elements named | Limiting where an instrument may act |
+The image of each correspondence is left adjoint to its upper inverse. For every set J of elements the view draws, and every region A:
 
-`viewViolations(view, regions, ids)` checks on samples that the two declared functions agree: an element is under a region exactly when a place that shows it meets the region. Like the other law checks, it proves nothing beyond the samples.
+- F[J] ⊆ A exactly when J ⊆ F⁺(A);
+- F˘[A] ⊆ J exactly when A ⊆ F˘⁺(J).
 
-A view also states whether the order of its elements on screen is their order in the data. Where it is not, a hit carries no rank, and Add adds at the end.
+Both hold for every view, because the four operators read the same graph. The tests check them on samples.
+
+A region is a rectangle or a disc, and a point is a disc of radius 0. A point belongs to a rectangle on its left and top edges and not on its right and bottom ones, so that two adjacent rows never both hold it. A rectangle of zero size therefore holds no point: only a disc of positive radius, or a rectangle around it, meets it.
+
+`nearest(view, region)` gives the element, among those the region meets, whose rectangle is closest to the centre of the region. A rectangle that holds the centre is at distance 0. On a tie it gives the first element in the order of the graph. It gives `undefined` when the region meets nothing.
+
+The tolerance for picking belongs to the instrument, not to the view. A view draws each element where it is, as a rectangle of zero size if the element is a point, and each instrument states how far from the pointer it reaches.
+
+A view may also state whether the order of its elements on screen is their order in the data (`ordered`, false when absent), and the axis along which they follow one another (`axis`, `y` when absent). Where the order is not that of the data, a hit carries no rank, and Add adds at the end.
 
 ### In a DOM
 
 `src/dom.ts` is the only module that knows the DOM. A widget marks the element that shows a container with `data-container`, and each element it shows with `data-element`.
 
-- `domView(root)` builds the view of such a widget.
-- `hitAt(views, target, x, y, kindsOf)` gives what is under a point, starting from the node the browser found there, so the widget in front answers. A widget that draws its elements itself, such as a canvas, registers a view written by hand and is asked through `under`.
-- `takePointer(target, views, kindsOf, onInput, options)` turns pointer events into the inputs of the container instruments. While attached, it takes the events aimed at a container's widget, so the widget's own controls do not act. The option `accepts` limits what it takes: an event whose hit `accepts` refuses is left alone. The option `capture` keeps the pointer on the node pressed until the release.
+- `domView(root)` builds the view of such a widget. Its graph pairs each node marked with `data-element` with the node's box. It is ordered along `y` unless the options say otherwise.
+- `hitAt(views, target, x, y, kindsOf, radius)` gives what is under a point, starting from the node the browser found there, so the widget in front answers. The element is that of the nearest ancestor marked with `data-element`. A widget that draws its elements itself, such as a canvas, has no such node: it registers a view written by hand, and the element is `nearest(view, disc)` for the disc of `radius` around the point.
+- `takePointer(target, views, kindsOf, onInput, options)` turns pointer events into the inputs of the container instruments. While attached, it takes the events aimed at a container's widget, so the widget's own controls do not act. The option `accepts` limits what it takes: an event whose hit `accepts` refuses is left alone. The option `capture` keeps the pointer on the node pressed until the release. The option `radius`, 0 by default, is the radius of the instrument's footprint, a disc around the pointer; `listen` and `displacement` of a host take the same option.
 - `nestingViolations(root)` reports the marks for which walking up from the pointer would give a wrong target.
 
 Measured in Chromium on rows 18 pixels high: finding what is under a point costs about 1 µs whatever the number of rows; scanning a rectangle costs 0.6 ms for 1000 rows and 2.7 ms for 5000.

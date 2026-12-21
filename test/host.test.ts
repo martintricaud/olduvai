@@ -24,10 +24,7 @@ const hitOn = (container: string, element?: string, kinds: Hit['kinds'] = []): H
 const framed = (name: string): View => ({
   name,
   rect: () => ({ left: 20, top: 30, right: 820, bottom: 630 }),
-  ordered: false,
-  axis: 'y',
-  under: () => [],
-  whereShown: () => [],
+  graph: () => [],
 });
 
 const rows = (): Container & { readonly added: string[]; readonly removed: string[] } => {
@@ -188,6 +185,32 @@ describe('the hosting of a displacement instrument', () => {
     displacing.input(pointer('move', 126, 85, hitOn('panels', '7')));
 
     expect(shown).toEqual([{ ...NO_MARKS, container: 'panels', hovered: '7' }]);
+  });
+
+  it('reaches an element drawn by its view from as far as its radius', () => {
+    /** A canvas at (20, 30) that marks no element: the view is asked. */
+    const canvas = Object.assign(new EventTarget(), {
+      parentElement: null,
+      getAttribute: (name: string) => (name === 'data-container' ? 'points' : null),
+      getBoundingClientRect: () => ({ left: 20, top: 30, right: 820, bottom: 630 }),
+      querySelectorAll: () => [],
+    });
+    const moved = (radius?: number): [string, Pt][] => {
+      const host = createHost();
+      const { moves } = recording(host, 'points', true);
+      // The view of `recording` is replaced by one that draws element '7' at its position.
+      host.registerView({ ...framed('points'), graph: () => [['7', { left: 120, top: 80, right: 120, bottom: 80 }]] });
+      host.displacement('displace', displace, { radius }).attach(canvas);
+      const at = (type: string, x: number, y: number): Event =>
+        Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerId: 1 });
+      canvas.dispatchEvent(at('pointerdown', 124, 80));
+      canvas.dispatchEvent(at('pointermove', 134, 75));
+      canvas.dispatchEvent(at('pointerup', 134, 75));
+      return moves;
+    };
+
+    expect(moved(6)).toEqual([['7', { x: 110, y: 45 }]]);
+    expect(moved()).toEqual([]);
   });
 
   it('moves nothing once detached', () => {

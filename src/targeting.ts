@@ -1,8 +1,7 @@
 /**
- * Targeting. A widget declares one relation: "this place on the screen shows this element".
- * Two maps come from it. `under` gives the elements shown in a region: what an instrument is over.
- * `whereShown` gives the places that show some elements: where an instrument's marks are drawn.
- * Each has an adjoint, derived here and never supplied: `within` and `only`.
+ * Targeting. A widget declares one relation through its view: the graph, a list of pairs "this rectangle
+ * draws this element". Every operator is derived here from the graph and never supplied: the image and the
+ * upper inverse of the correspondence from elements to the plane, and of its converse.
  * Every rectangle and region is in the coordinates of the viewport.
  */
 
@@ -52,55 +51,76 @@ export type View = {
   readonly name: string;
   /** The widget's own place. */
   rect(): Rect;
-  /** Whether the order of the elements on screen is their order in the data. */
-  readonly ordered: boolean;
-  /** The axis along which the elements follow one another. */
-  readonly axis: 'x' | 'y';
-  /** The elements shown somewhere in the region. */
-  under(region: Region): readonly string[];
-  /** The places that show the elements named. An element shown nowhere gives no place. */
-  whereShown(ids: readonly string[]): readonly Rect[];
+  /**
+   * The pairs of an element and a rectangle that draws it. An element drawn in several places has a pair
+   * for each; an element the widget does not draw has none.
+   */
+  graph(): readonly (readonly [string, Rect])[];
+  /** Whether the order of the elements on screen is their order in the data. False when absent. */
+  readonly ordered?: boolean;
+  /** The axis along which the elements follow one another. `y` when absent. */
+  readonly axis?: 'x' | 'y';
 };
 
 /**
- * The elements shown only inside the region: every place that shows one lies in it.
- * `under` is selection by touching; this is selection by enclosing.
+ * F, from the elements a view draws to the plane: F(i) is the union of the rectangles of i.
+ * `image(ids)` covers exactly the places of the elements named. `upperInverse(region)` gives the elements
+ * that lie wholly in the region: selection by enclosing. The image of a set of drawn elements lies in a
+ * region exactly when the set is included in the upper inverse of the region.
  */
-export const within = (view: View, region: Region): readonly string[] =>
-  view.under(region).filter((id) => view.whereShown([id]).every((rect) => encloses(region, rect)));
-
-/** Whether the point shows nothing outside the elements named. */
-export const only = (view: View, ids: readonly string[], x: number, y: number): boolean =>
-  view.under(pointRegion(x, y)).every((id) => ids.includes(id));
+export const correspondence = (view: View) => ({
+  image: (ids: readonly string[]): readonly Rect[] => view.graph().flatMap(([id, rect]) => (ids.includes(id) ? [rect] : [])),
+  upperInverse: (region: Region): readonly string[] => {
+    const graph = view.graph();
+    const outside = new Set(graph.flatMap(([id, rect]) => (encloses(region, rect) ? [] : [id])));
+    return [...new Set(graph.map(([id]) => id))].filter((id) => !outside.has(id));
+  },
+});
 
 /**
- * The samples on which the two maps of a view disagree. They are images of one relation, so an element
- * is under a region exactly when one of the places that show it meets the region.
- * An empty result proves nothing about other regions and elements.
+ * The converse of F, from the plane to the elements. `image(region)` gives the elements with a rectangle
+ * that meets the region: what an instrument is over, and selection by touching. `upperInverse(ids)` tests a
+ * point: every element drawn there is among those named. The image of a region is included in a set exactly
+ * when the upper inverse of the set holds at every point of the region.
  */
-export const viewViolations = (
-  view: View,
-  regions: readonly Region[],
-  ids: readonly string[],
-): readonly { readonly region: Region; readonly id: string; readonly under: boolean; readonly shown: boolean }[] =>
-  regions.flatMap((region) => {
-    const found = view.under(region);
-    return ids.flatMap((id) => {
-      const under = found.includes(id);
-      const shown = view.whereShown([id]).some((rect) => meets(region, rect));
-      return under === shown ? [] : [{ region, id, under, shown }];
-    });
-  });
+export const converse = (view: View) => ({
+  image: (region: Region): readonly string[] => [
+    ...new Set(view.graph().flatMap(([id, rect]) => (meets(region, rect) ? [id] : []))),
+  ],
+  upperInverse:
+    (ids: readonly string[]) =>
+    (x: number, y: number): boolean =>
+      view.graph().every(([id, rect]) => ids.includes(id) || !meets(pointRegion(x, y), rect)),
+});
+
+const centreOf = (region: Region): { readonly x: number; readonly y: number } =>
+  region.kind === 'disc' ? region : { x: (region.left + region.right) / 2, y: (region.top + region.bottom) / 2 };
+
+/**
+ * The element the region meets whose rectangle is closest to the region's centre, the first of the graph
+ * on a tie. A rectangle that holds the centre is at distance 0.
+ */
+export const nearest = (view: View, region: Region): string | undefined => {
+  const { x, y } = centreOf(region);
+  let found: { readonly id: string; readonly distance: number } | undefined;
+  for (const [id, rect] of view.graph()) {
+    if (!meets(region, rect)) continue;
+    const distance = Math.hypot(x - clampTo(rect.left, rect.right, x), y - clampTo(rect.top, rect.bottom, y));
+    if (found === undefined || distance < found.distance) found = { id, distance };
+  }
+  return found?.id;
+};
 
 /**
  * The rank a new element would take at a point: the number of places, among those the view shows,
  * whose centre comes before the point along the view's axis. Meaningful only for an ordered view.
  */
 export const rankAt = (view: View, x: number, y: number): number => {
-  const before = view.axis === 'y' ? y : x;
-  return view
-    .whereShown(view.under(rectRegion(view.rect())))
-    .filter((rect) => (view.axis === 'y' ? (rect.top + rect.bottom) / 2 : (rect.left + rect.right) / 2) < before).length;
+  const axis = view.axis ?? 'y';
+  const before = axis === 'y' ? y : x;
+  return correspondence(view)
+    .image(converse(view).image(rectRegion(view.rect())))
+    .filter((rect) => (axis === 'y' ? (rect.top + rect.bottom) / 2 : (rect.left + rect.right) / 2) < before).length;
 };
 
 /** The views of an interface, by the name of the container each shows. */
@@ -116,15 +136,6 @@ export const createViews = () => {
     },
     get: (name: string): View | undefined => views.get(name),
     all: (): readonly View[] => [...views.values()],
-    /**
-     * For each view the region reaches, the elements under it. Views that overlap on screen are all
-     * returned: which one is in front is known to the interface, not to this module.
-     */
-    under: (region: Region): readonly { readonly view: View; readonly ids: readonly string[] }[] =>
-      [...views.values()]
-        .filter((view) => meets(region, view.rect()))
-        .map((view) => ({ view, ids: view.under(region) })),
-    whereShown: (name: string, ids: readonly string[]): readonly Rect[] => views.get(name)?.whereShown(ids) ?? [],
   };
 };
 

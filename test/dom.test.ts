@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ContainerInput, Kind } from '../src/container';
 import { domView, hitAt, nestingViolations, takePointer, viewAmong } from '../src/dom';
 import type { Marked } from '../src/dom';
-import { createViews, pointRegion, rectRegion, viewViolations } from '../src/targeting';
+import { converse, correspondence, createViews, pointRegion, rectRegion } from '../src/targeting';
 import type { Rect } from '../src/targeting';
 
 const box = (left: number, top: number, right: number, bottom: number): Rect => ({ left, top, right, bottom });
@@ -49,21 +49,18 @@ const KINDS: readonly Kind[] = [{ id: 'row', label: 'Row' }];
 const kindsOf = (): readonly Kind[] => KINDS;
 
 describe('domView', () => {
-  it('gives the elements under a point and a rectangle, and the places of the elements named', () => {
+  it('pairs each marked node with its box, so that its operators find the rows', () => {
     const view = domView(list().root);
 
     expect(view.name).toBe('rows');
-    expect(view.under(pointRegion(120, 70))).toEqual(['row-1']);
-    expect(view.under(rectRegion(box(100, 55, 120, 85)))).toEqual(['row-0', 'row-1', 'row-2']);
-    expect(view.whereShown(['row-2'])).toEqual([box(100, 80, 300, 100)]);
-    expect(view.whereShown(['absent'])).toEqual([]);
-  });
-
-  it('agrees with itself in both directions on samples', () => {
-    const view = domView(list().root);
-    const regions = [pointRegion(120, 50), pointRegion(120, 70), rectRegion(box(0, 0, 500, 500)), pointRegion(400, 400)];
-
-    expect(viewViolations(view, regions, ['row-0', 'row-1', 'row-2'])).toEqual([]);
+    expect(view.graph()).toEqual([
+      ['row-0', box(100, 40, 300, 60)],
+      ['row-1', box(100, 60, 300, 80)],
+      ['row-2', box(100, 80, 300, 100)],
+    ]);
+    expect(converse(view).image(pointRegion(120, 70))).toEqual(['row-1']);
+    expect(converse(view).image(rectRegion(box(100, 55, 120, 85)))).toEqual(['row-0', 'row-1', 'row-2']);
+    expect(correspondence(view).image(['row-2'])).toEqual([box(100, 80, 300, 100)]);
   });
 
   it('is ordered along y unless told otherwise, and refuses a root with no container mark', () => {
@@ -112,20 +109,29 @@ describe('hitAt', () => {
     expect(hitAt(views, rows[0], 120, 50, kindsOf)?.place).toEqual({ x: 20, y: 10, index: undefined });
   });
 
-  it('asks a view that draws its elements itself, when no node is marked', () => {
+  it('asks a view that draws its elements itself for the nearest within the radius, when no node is marked', () => {
     const views = createViews();
     const canvas = new Node({ 'data-container': 'points' }, box(0, 0, 500, 500));
     views.register({
       name: 'points',
       rect: () => box(0, 0, 500, 500),
-      ordered: false,
-      axis: 'y',
-      under: (region) => (region.kind === 'disc' && Math.hypot(region.x - 200, region.y - 100) <= 6 ? ['p3'] : []),
-      whereShown: () => [box(197, 97, 203, 103)],
+      graph: () => [
+        ['p3', box(200, 100, 200, 100)],
+        ['p4', box(210, 100, 210, 100)],
+      ],
     });
 
-    expect(hitAt(views, canvas, 203, 101, kindsOf)?.element).toBe('p3');
-    expect(hitAt(views, canvas, 220, 101, kindsOf)?.element).toBeUndefined();
+    expect(hitAt(views, canvas, 203, 101, kindsOf, 6)?.element).toBe('p3');
+    expect(hitAt(views, canvas, 206, 101, kindsOf, 6)?.element).toBe('p4');
+    expect(hitAt(views, canvas, 220, 101, kindsOf, 6)?.element).toBeUndefined();
+    expect(hitAt(views, canvas, 203, 101, kindsOf)?.element).toBeUndefined();
+    expect(hitAt(views, canvas, 203, 101, kindsOf, 6)?.place.index).toBeUndefined();
+  });
+
+  it('takes the marked node before the view, whatever the radius', () => {
+    const { views, inners } = setup();
+
+    expect(hitAt(views, inners[1], 130, 61, kindsOf, 10)?.element).toBe('row-1');
   });
 
   it('resolves nothing outside every container, nor for a container no view is registered for', () => {
@@ -254,6 +260,19 @@ describe('takePointer', () => {
     takePointer(row, views, kindsOf, () => {}, { capture: true, accepts: () => false });
     row.dispatchEvent(press());
     expect(captured).toEqual([7]);
+  });
+
+  it('gives the nearest element within its radius on a view that draws its elements itself', () => {
+    const views = createViews();
+    const canvas = new Node({ 'data-container': 'points' }, box(0, 0, 500, 500));
+    views.register({ name: 'points', rect: () => box(0, 0, 500, 500), graph: () => [['p', box(200, 100, 200, 100)]] });
+    const inputs: ContainerInput[] = [];
+    takePointer(canvas, views, kindsOf, (input) => inputs.push(input), { radius: 6 });
+    takePointer(canvas, views, kindsOf, (input) => inputs.push(input));
+
+    canvas.dispatchEvent(pointerEvent('pointerdown', 204, 100));
+
+    expect(inputs.map((input) => (input.kind === 'down' ? input.hit?.element : null))).toEqual(['p', undefined]);
   });
 
   it('stops listening once released', () => {

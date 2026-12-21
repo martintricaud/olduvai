@@ -137,8 +137,9 @@ export const createHost = (options: { readonly onWrite?: (accepted: boolean) => 
   /**
    * Hosts a displacement instrument over the containers whose elements have a position. It takes those
    * registered with `always` from the moment it is attached, and every other one while it is selected.
+   * `radius` is the radius of its footprint, which `listen` receives.
    */
-  const displacement = <A>(name: string, definition: Displacement<A>) => {
+  const displacement = <A>(name: string, definition: Displacement<A>, options: { readonly radius?: number } = {}) => {
     const instrument = displacementOnPlane(definition);
     let selected = false;
     let feed: ((input: PlaneInput) => void) | undefined;
@@ -189,7 +190,7 @@ export const createHost = (options: { readonly onWrite?: (accepted: boolean) => 
         if (selected) show(marksOfDisplacement(attrs));
       });
       feed = inputs.push;
-      const release = listen(target, input, { accepts: takes, capture: true });
+      const release = listen(target, input, { accepts: takes, capture: true, radius: options.radius });
       return () => {
         release();
         feed = undefined;
