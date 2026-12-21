@@ -1,6 +1,8 @@
 # oldowan
 
-`oldowan` is a TypeScript library for instrumental interaction: interfaces in which the user picks up instruments and applies them to substrates, following Michel Beaudouin-Lafon's model and Martin Tricaud's extension of it (PhD dissertation, Université Paris-Saclay, 2024). It has no dependency at run time and no user interface.
+`oldowan` is a TypeScript library for instrumental interaction: interfaces in which the user picks up instruments and applies them to substrates, following Michel Beaudouin-Lafon's model and Martin Tricaud's extension of it (PhD dissertation, Université Paris-Saclay, 2024). It has no user interface.
+
+It currently depends on no other package at run time. A package it depends on must be bundled into its build at build time, so that an application that installs `oldowan` installs no other package with it. Its exported functions and types must use only plain functions and plain data, never a value or a type from a bundled library. The reason is that an application can hold its own copy of the same library, and a value that a library checks with `instanceof` fails that check when it comes from the other copy.
 
 The library is planned in five layers.
 
@@ -383,6 +385,8 @@ At a press, an element whose container gives no chart moves one pixel of its vie
 
 | Command | Effect |
 |---|---|
-| `pnpm install` | Installs the development dependencies. |
+| `pnpm install` | Installs the development dependencies, then builds the package through the `prepare` script. |
+| `pnpm build` | Writes the package to `dist/`: the bundled code in `dist/index.js`, its source map, and one declaration file per module of `src/`. |
+| `pnpm dev` | Rebuilds `dist/index.js` on every save. It does not rewrite the declaration files, so a change to an exported type needs `pnpm build`. |
 | `pnpm check` | Type-checks the sources and the tests. |
 | `pnpm test` | Runs the unit tests. |
