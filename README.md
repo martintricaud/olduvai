@@ -2,14 +2,14 @@
 
 `oldowan` is a TypeScript library for instrumental interaction: interfaces in which the user picks up instruments and applies them to substrates, following Michel Beaudouin-Lafon's model and Martin Tricaud's extension of it (PhD dissertation, Université Paris-Saclay, 2024). It has no dependency at run time and no user interface.
 
-The library is planned in five layers. Only part of the first exists.
+The library is planned in five layers.
 
 | Layer | Content | State |
 |---|---|---|
 | 1 | Typed streams of changes with a declared merge | Built: merges (`src/monoid.ts`), the machine (`src/machine.ts`), stream combinators (`src/signal.ts`), run-time types (`src/type.ts`) |
 | 2 | Routing from input devices to actions, rebindable at run time | Built: the router (`src/routing.ts`) and a Pointer Events adapter (`src/pointer.ts`); no MIDI or HID adapter yet |
 | 3 | Composition with feedback | Not built as a general construct; a substrate's state is a fold, which is one feedback loop |
-| 4 | Constraints and bidirectional bindings | Not started |
+| 4 | Constraints and bidirectional bindings | Built: settling (`src/constraint.ts`), and a substrate whose values are related by rules and links (`src/constrained.ts`) |
 | 5 | Instrument lifecycle | Built ahead of layers 3 and 4, to validate the stream layer on existing instruments: the instrument contract (`src/instrument.ts`), substrates and pick-up (`src/substrate.ts`), and the Add and Delete instruments over containers (`src/container.ts`) |
 
 ## Merges
@@ -251,6 +251,67 @@ The instruments that existed before the library are re-expressed against it, wit
 | `addInstrument` and `removeInstrument` on containers (`src/container.ts`, part of the library) | `brushetta/src/lib/add.ts`, `delete.ts` | The same two instruments act on a container of layers and on a container of vertices; their marks (ghost, hovered, pending) are a function of their state |
 
 These cases do not cover the DOM or a real device: every test uses synthetic inputs. The sandbox and brushetta still use their own contracts.
+
+## Constraints
+
+`constrainedSubstrate(machine, router, name, initial, relations)` holds several values related by rules. Each value is a held target, so a displacement instrument acts on a number with no change, and several instruments may hold different values at once. `groups` declares held targets over several values, for an instrument that moves them together, such as the two numbers of a position.
+
+```ts
+import { above, constrainedSubstrate, createMachine, createRouter, equal, Range } from 'oldowan';
+
+const m = createMachine();
+const boxes = constrainedSubstrate(m, createRouter(m), 'boxes', { a: 0, b: 60, c: 130 }, {
+  allowed: { a: new Range(0, 400), b: new Range(0, 400), c: new Range(0, 400) },
+  rules: [above('a before b', 'a', 'b', 50), above('b before c', 'b', 'c', 50)],
+});
+
+// While the program runs: tie two boxes. The tie breaks when the hand is more than 40 away from what it holds.
+boxes.link({ id: 'tie', strength: 40, rules: [equal('tie', 'a', 'b', 60)] });
+boxes.unlink('tie');
+```
+
+### Settling
+
+- A rule **narrows** what is still allowed for each value it relates. It has no direction, so a ring of rules needs no special case.
+- A hand is a **wish**: it asks its value to be as near as possible to where the hand is. Only input moves a hand.
+- Every value also wishes to stay where it was, at a lower rank. `stay` lowers that rank further for a value that is computed from the others.
+- Wishes are granted by rank, from the highest. Wishes of equal rank give way together, by the same amount. Two hands that disagree therefore meet halfway, in either order of arrival.
+
+This is a constraint hierarchy (Borning, Freeman-Benson and Wilson 1992) whose ranks are ordered and not weighted. Which constraint computes which value, for a given gesture, is a method graph (Sannella, "SkyBlue", UIST 1994).
+
+Moves settle from the values at the moment a hold last began or ended. A hand that goes back undoes what it pushed. Values that no rule relates to a hand are not touched.
+
+A value is a number with a `Range`, or anything for which an `Allowed` set is written: how two sets meet, which member is nearest, and how far apart two values are. `examples/histomages/field.ts` writes one for a property of 12,288 pixels.
+
+### Links
+
+A link is a set of rules that can be added and removed while the program runs, and that can break. `strength` is the distance between a hand and what it holds beyond which the link gives way. The weakest link that causes the distance breaks; between equal ones, the furthest from the hand. `grip` gives the same limit to the hold itself: whether a hand loses the value or a link breaks depends only on which is weaker. A hold on a group is measured over all its numbers, so for a position it is a distance on screen. A grip that can break holds numbers only.
+
+Beginning and ending a hold never call the solver. Relations without a solution can refuse a movement, and `refused()` says why, but they cannot keep a value in the hand.
+
+`put(values)` asks for values from outside, as a hand that lets go at once: the rules hold afterwards.
+
+### Limits
+
+- A `Range` has no holes. "Beside or below" is a choice between two ranges and cannot be a rule, so boxes that avoid each other in two dimensions are not covered.
+- `bijection` relates two sides by any pair of inverse functions. It concludes only when one side is known. A movement it cannot satisfy is refused; it does not stop at the nearest possible value.
+- A `Domain` of integers has no `Allowed` set yet.
+- Parts of one value that share a wish, such as the pixels of a field, all give way by the same amount.
+- Lengths and angles between points, as in a pinch on a lattice, are not covered.
+
+### Checking the contract
+
+`traps(contract, goals)` visits every state that the given events can reach and reports those from which a goal is out of reach, with a shortest list of events that leads there. A goal is `possible` (some events lead there) or `forced` (the user gets there whatever the world does after each action). `lifecycleViolations` checks an instrument alone; this checks it together with what it acts on.
+
+| Case | Source |
+|---|---|
+| Rubber bands tied and untied at run time | dissertation, figure 9.8 |
+| Two swatches that keep a distance in brightness | dissertation, section 9.2.3 |
+| Five boxes that push each other and never overlap | brushetta's requirement that two boxes of one interface layer never overlap |
+| The macro-slider of Muesli with a band between two sliders | dissertation, chapter 6 |
+| Histomages: views of one image, edited in any of them, under a held average brightness | dissertation, figure 9.9 |
+
+`examples/histomages/` is a complete page. Select, Move and Paint are instruments, the selection is a held substrate and the image is a constrained one. `node examples/histomages/build.mjs` writes it to one file, `index.html`. On 12,288 pixels a move took about 2 ms, and 15 ms under a held average, measured in Node.
 
 ## Targeting
 
