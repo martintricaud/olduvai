@@ -10,7 +10,7 @@ import { NO_MARKS } from './container';
 import type { ContainerCommand, Marks } from './container';
 import type { Instrument } from './instrument';
 import { ABSENT, present } from './machine';
-import { gripType } from './substrate';
+import { gripListType } from './substrate';
 import type { Addressed, Grip } from './substrate';
 import { endoType, scalarType } from './type';
 
@@ -111,32 +111,94 @@ export const displace: Displacement<DisplaceAttrs> = {
  * `feed` carries one input, with the name of the target the instrument holds, or null: for a press, the
  * target under its point of action; afterwards, until the release, that same target.
  * `reframe` converts the points of the state from one frame to another, and produces no effect.
+ * `gain` sets the number by which the pointer's later movements are multiplied during a hold; it is 1
+ * until a first `gain` arrives. `abort` puts the held target back at its value at the press and ends
+ * the hold.
  */
 export type DisplacementFeed =
   | { readonly kind: 'feed'; readonly input: DisplacementInput; readonly to: string | null }
-  | { readonly kind: 'reframe'; readonly f: (p: Pt) => Pt };
+  | { readonly kind: 'reframe'; readonly f: (p: Pt) => Pt }
+  | { readonly kind: 'gain'; readonly value: number }
+  | { readonly kind: 'abort' };
 
-/** The type of what a displacement instrument sends to a held numeric target. */
-export const displacementGrip = gripType(endoType(scalarType));
+/**
+ * The state of the instrument made by `displacementInstrument`. `attrs` is the state of the definition.
+ * `gain` is the last gain fed. `pointer` holds the last point received and the last point given to the
+ * definition, which differ once a gain other than 1 has scaled a movement; it is null before the first
+ * move. `held` names the held target and its value at the press.
+ */
+export type DisplacementState<A> = {
+  readonly attrs: A;
+  readonly gain: number;
+  readonly pointer: { readonly received: Pt; readonly given: Pt } | null;
+  readonly held: { readonly to: string; readonly value: number } | null;
+};
+
+/** The type of what a displacement instrument sends to a held numeric target in one step. */
+export const displacementGrip = gripListType(endoType(scalarType));
+
+/** The distance the point of action moves divided by the distance the pointer moves: both gains. */
+export const displacementGain = <A>(definition: Displacement<A>, state: DisplacementState<A>): number =>
+  definition.gain(state.attrs) * state.gain;
 
 /**
  * Runs a displacement instrument against held targets. A press on a target begins the hold, each later
  * input applies the endo the transfer returned, and the release ends the hold.
  * The endo a transfer returns at a press is not applied: a press does not change the value.
+ * During a hold, each movement of the pointer is multiplied by the fed gain before the definition
+ * receives it, so a gain applies to the movements that follow it and not to earlier ones. Outside a
+ * hold, the definition receives the pointer unchanged.
+ * An abort during a hold sends two grips in one step: an `apply` of the constant function that gives
+ * the value at the press, then an `end`. The definition then receives a release.
  */
 export const displacementInstrument = <A>(
   definition: Displacement<A>,
-): Instrument<DisplacementFeed, A, Addressed<Grip<Endo<number>>>> => ({
-  initial: definition.instrument.attrs,
-  transfer: (fed, attrs) => {
-    if (fed.kind === 'reframe') return [definition.mapPoints(attrs, fed.f), ABSENT];
-    const [next, endo] = definition.instrument.transfer(fed.input, attrs);
-    if (fed.to === null) return [next, ABSENT];
-    if (fed.input.kind === 'press') return [next, present({ to: fed.to, effect: { kind: 'begin' } })];
-    if (fed.input.kind === 'release') return [next, present({ to: fed.to, effect: { kind: 'end' } })];
-    return [next, endo === identity ? ABSENT : present({ to: fed.to, effect: { kind: 'apply', command: endo } })];
-  },
-});
+): Instrument<DisplacementFeed, DisplacementState<A>, Addressed<readonly Grip<Endo<number>>[]>> => {
+  const send = (to: string, ...grips: Grip<Endo<number>>[]) => present({ to, effect: grips });
+  return {
+    initial: { attrs: definition.instrument.attrs, gain: 1, pointer: null, held: null },
+    transfer: (fed, state) => {
+      switch (fed.kind) {
+        case 'reframe': {
+          const { pointer } = state;
+          const mapped = pointer && { received: fed.f(pointer.received), given: fed.f(pointer.given) };
+          return [{ ...state, attrs: definition.mapPoints(state.attrs, fed.f), pointer: mapped }, ABSENT];
+        }
+        case 'gain':
+          return [{ ...state, gain: fed.value }, ABSENT];
+        case 'abort': {
+          const { held } = state;
+          if (held === null) return [state, ABSENT];
+          const [attrs] = definition.instrument.transfer({ kind: 'release' }, state.attrs);
+          const back: Endo<number> = () => held.value;
+          return [{ ...state, attrs, held: null }, send(held.to, { kind: 'apply', command: back }, { kind: 'end' })];
+        }
+        case 'feed':
+          break;
+      }
+      const { input, to } = fed;
+      const { pointer } = state;
+      const scale = (p: Pt): Pt =>
+        state.held === null || pointer === null
+          ? p
+          : {
+              x: pointer.given.x + state.gain * (p.x - pointer.received.x),
+              y: pointer.given.y + state.gain * (p.y - pointer.received.y),
+            };
+      const moved = input.kind === 'move' ? { received: input.p, given: scale(input.p) } : pointer;
+      const given: DisplacementInput = input.kind === 'move' && moved !== null ? { kind: 'move', p: moved.given } : input;
+      const [attrs, endo] = definition.instrument.transfer(given, state.attrs);
+      const pressed = (target: { readonly value: number } | null) =>
+        to !== null && target !== null ? { to, value: target.value } : null;
+      const held = input.kind === 'press' ? pressed(input.target) : input.kind === 'release' ? null : state.held;
+      const next: DisplacementState<A> = { ...state, attrs, pointer: moved, held };
+      if (to === null) return [next, ABSENT];
+      if (input.kind === 'press') return [next, send(to, { kind: 'begin' })];
+      if (input.kind === 'release') return [next, send(to, { kind: 'end' })];
+      return [next, endo === identity ? ABSENT : send(to, { kind: 'apply', command: endo })];
+    },
+  };
+};
 
 /** An element of a container, by its two names. */
 export type ElementId = { readonly container: string; readonly element: string };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clamp, linearChart } from '../src/chart';
-import { clampEndo, compose, displace, displacementGrip, displacementInstrument } from '../src/displacement';
+import { clampEndo, compose, displace, displacementGain, displacementGrip, displacementInstrument } from '../src/displacement';
 import type { Displacement, DisplacementFeed, DisplacementInput, Endo, EndoInstrument } from '../src/displacement';
 import { createMachine } from '../src/machine';
 import { createRouter } from '../src/routing';
@@ -42,10 +42,10 @@ describe('compose and clampEndo', () => {
   });
 });
 
-/** One displacement instrument in hand over a slider from 0 to 1000 that starts at 200. */
-const inHand = <A>(definition: Displacement<A>) => {
+/** One displacement instrument in hand over a slider from 0 to 1000 that starts at `initial`, 200 by default. */
+const inHand = <A>(definition: Displacement<A>, initial = 200) => {
   const m = createMachine();
-  const slider = heldSubstrate(m, createRouter(m), 'slider', endoType(scalarType), 200, (value: number, f: Endo<number>) =>
+  const slider = heldSubstrate(m, createRouter(m), 'slider', endoType(scalarType), initial, (value: number, f: Endo<number>) =>
     clamp(0, 1000, f(value)),
   );
   const inputs = m.pushChannel<DisplacementFeed>('inputs');
@@ -81,7 +81,7 @@ describe('displace run on a held target: the cases of the sandbox', () => {
 
     feed('slider', move(35, 8));
     expect(slider.current()).toBe(300);
-    expect(displace.gain(hand.attrs())).toBe(1);
+    expect(displace.gain(hand.attrs().attrs)).toBe(1);
   });
 
   it('changes nothing after the release, and frees the hold', () => {
@@ -101,15 +101,15 @@ describe('displace run on a held target: the cases of the sandbox', () => {
     feed(null, move(25), PRESS_NOTHING, move(60));
 
     expect(slider.current()).toBe(200);
-    expect(hand.attrs().held).toBeNull();
+    expect(hand.attrs().attrs.held).toBeNull();
     expect(slider.holder()).toBeUndefined();
   });
 
   it('picks under the pointer and has gain 1', () => {
     const { hand } = inHand(displace);
 
-    expect(displace.pick(hand.attrs(), { x: 4, y: 9 })).toEqual({ x: 4, y: 9 });
-    expect(displace.gain(hand.attrs())).toBe(1);
+    expect(displace.pick(hand.attrs().attrs, { x: 4, y: 9 })).toEqual({ x: 4, y: 9 });
+    expect(displace.gain(hand.attrs().attrs)).toBe(1);
   });
 });
 
@@ -120,7 +120,7 @@ describe('displacementInstrument', () => {
 
     inputs.push({ kind: 'reframe', f: (p) => ({ x: p.y, y: p.x }) });
 
-    expect(hand.attrs().p).toEqual({ x: 7, y: 25 });
+    expect(hand.attrs().attrs.p).toEqual({ x: 7, y: 25 });
     expect(slider.current()).toBe(200);
   });
 
@@ -129,7 +129,7 @@ describe('displacementInstrument', () => {
 
     feed(null, move(41, 3));
 
-    expect(hand.attrs().p).toEqual({ x: 41, y: 3 });
+    expect(hand.attrs().attrs.p).toEqual({ x: 41, y: 3 });
   });
 
   it('sends no command for an input whose endo is the identity', () => {
@@ -151,5 +151,94 @@ describe('displacementInstrument', () => {
 
     feed(move(35));
     expect(calls).toEqual([200]);
+  });
+});
+
+/** One value per pixel, pixel 0 at value 0. */
+const unit = linearChart([0, 1000], [0, 1000]);
+const pressAt = (value: number): DisplacementInput => ({ kind: 'press', target: { chart: unit, value } });
+
+describe('displacementInstrument with a fed gain', () => {
+  it('multiplies the movements that follow the gain, so the order of the gain and the move matters', () => {
+    const before = inHand(displace, 100);
+    before.feed('slider', move(100), pressAt(100));
+    before.inputs.push({ kind: 'gain', value: 2 });
+    before.feed('slider', move(110));
+    expect(before.slider.current()).toBe(120);
+
+    const after = inHand(displace, 100);
+    after.feed('slider', move(100), pressAt(100), move(110));
+    after.inputs.push({ kind: 'gain', value: 2 });
+    expect(after.slider.current()).toBe(110);
+    after.feed('slider', move(115));
+    expect(after.slider.current()).toBe(120);
+  });
+
+  it("multiplies the definition's own gain", () => {
+    const { inputs, hand } = inHand(displace);
+    inputs.push({ kind: 'gain', value: 2 });
+
+    expect(displacementGain(displace, hand.attrs())).toBe(2);
+  });
+
+  it('gives the definition the pointer unchanged outside a hold', () => {
+    const { inputs, hand, feed } = inHand(displace);
+    inputs.push({ kind: 'gain', value: 3 });
+
+    feed(null, move(10), move(20, 4));
+
+    expect(hand.attrs().attrs.p).toEqual({ x: 20, y: 4 });
+  });
+
+  it('converts the points it keeps on a reframe, so a later movement is scaled in the new frame', () => {
+    const { inputs, hand, feed } = inHand(displace, 100);
+    feed('slider', move(100), pressAt(100));
+    inputs.push({ kind: 'gain', value: 2 });
+    inputs.push({ kind: 'reframe', f: (p) => ({ x: p.x + 50, y: p.y }) });
+
+    // The pointer was at 150 in the new frame; it moves 10 pixels, and the definition receives 20.
+    feed('slider', move(160));
+
+    expect(hand.attrs().pointer).toEqual({ received: { x: 160, y: 0 }, given: { x: 170, y: 0 } });
+    expect(hand.attrs().attrs.p).toEqual({ x: 170, y: 0 });
+  });
+});
+
+describe('displacementInstrument on abort', () => {
+  it('puts the target back at its value at the press and frees the hold', () => {
+    const { slider, inputs, hand, feed } = inHand(displace, 100);
+    feed('slider', move(100), pressAt(100), move(130));
+    expect(slider.current()).toBe(130);
+
+    inputs.push({ kind: 'abort' });
+
+    expect(slider.current()).toBe(100);
+    expect(slider.holder()).toBeUndefined();
+    expect(hand.attrs().held).toBeNull();
+    expect(hand.attrs().attrs.held).toBeNull();
+  });
+
+  it('leaves the instrument released: a later move changes nothing, and a later press holds again', () => {
+    const { slider, inputs, feed } = inHand(displace, 100);
+    feed('slider', move(100), pressAt(100), move(130));
+    inputs.push({ kind: 'abort' });
+
+    feed(null, move(160));
+    expect(slider.current()).toBe(100);
+
+    feed('slider', pressAt(100), move(170));
+    expect(slider.current()).toBe(110);
+    expect(slider.holder()).toBe('hand');
+  });
+
+  it('does nothing outside a hold', () => {
+    const { slider, inputs, hand, feed } = inHand(displace);
+    feed(null, move(25));
+    const state = hand.attrs();
+
+    inputs.push({ kind: 'abort' });
+
+    expect(hand.attrs()).toBe(state);
+    expect(slider.current()).toBe(200);
   });
 });

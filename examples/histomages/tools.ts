@@ -2,7 +2,7 @@
  * Select, Move and Paint, as instruments: a state of their own, and a pure transfer function. They know the
  * views, since a gesture means something only in a view, and they know nothing of the solver.
  */
-import { ABSENT, changesType, from, gripType, heldSubstrate, opaqueType, pickUp, present, type Addressed, type Changes, type Grip, type Instrument, type Machine, type Router, type Stream, type Target } from "../../src/index";
+import { ABSENT, changesType, createSelection as createNamedSelection, from, gripType, pickUp, present, selectionGrip, type Addressed, type Changes, type Grip, type Instrument, type Machine, type Router, type SelectionCommand, type Stream, type Target } from "../../src/index";
 import { meaning, N, place, shift, type Key, type Pixels, type View, type Wish } from "./app";
 import type { Numbers } from "./field";
 import { KEYS } from "./image";
@@ -57,8 +57,11 @@ const paint: Instrument<Input, Gesture | null, Effect> = {
     return [{ ...g, at, who, count, changed: Object.keys(wish) as Key[] }, to(ask(wish))];
   },
 };
-const chosenType = opaqueType<{ chosen: Chosen }>("chosen pixels", (v): v is { chosen: Chosen } => typeof v === "object" && v !== null && "chosen" in v);
-const select: Instrument<Input, Gesture | null, Addressed<Grip<{ chosen: Chosen }>>> = {
+/** The selection holds the indices of the chosen pixels as names; no name chosen is `null`. */
+const SELECTION = "selection";
+const namesOf = (chosen: Chosen): ReadonlySet<string> => new Set(chosen ? Array.from(chosen.keys()).filter((i) => chosen[i]).map(String) : []);
+const replace = (chosen: Chosen): SelectionCommand => ({ kind: "replace", names: namesOf(chosen) });
+const select: Instrument<Input, Gesture | null, Addressed<Grip<SelectionCommand>>> = {
   initial: null,
   transfer: (input, g) => {
     if (input.kind === "press") return [begun(input, new Uint8Array(0), 0), ABSENT];
@@ -66,18 +69,26 @@ const select: Instrument<Input, Gesture | null, Addressed<Grip<{ chosen: Chosen 
     if (input.kind === "move") return [{ ...g, at: input.at }, ABSENT];
     const inside = (v: number, a: number, b: number) => v >= Math.min(a, b) && v <= Math.max(a, b);
     const who = Uint8Array.from(g.placed.px, (x, i) => (inside(x, g.from.x, g.at.x) && inside(g.placed.py[i]!, g.from.y, g.at.y) ? 1 : 0));
-    return [null, present({ to: "selection", effect: { kind: "once", command: { chosen: who.includes(1) ? who : null } } })];
+    return [null, present({ to: SELECTION, effect: { kind: "once", command: replace(who.includes(1) ? who : null) } })];
   },
 };
 
 /** The selection is a substrate too: Select writes to it, and Move reads it at a press. */
 export const createSelection = (m: Machine, router: Router, chosen: Chosen) => {
-  const held = heldSubstrate(m, router, "selection", chosenType, { chosen }, (_, next) => next);
+  const held = createNamedSelection(m, router, SELECTION, namesOf(chosen));
   // The page's own buttons (Clear, Reset) act on it as one more source of commands.
-  const page = m.pushChannel<Grip<{ chosen: Chosen }>>("page"); held.accept({ name: "page", type: gripType(chosenType), stream: () => from(m, page) });
-  return { target: held as Target, chosen: () => held.current().chosen, set: (next: Chosen) => page.push({ kind: "once", command: { chosen: next } }) };
+  const page = m.pushChannel<Grip<SelectionCommand>>("page"); held.accept({ name: "page", type: selectionGrip, stream: () => from(m, page) });
+  // The pixel mask is rebuilt only when the set of names changes.
+  let names: ReadonlySet<string> | undefined, mask: Chosen = null;
+  const maskOf = (next: ReadonlySet<string>): Chosen => {
+    if (next === names) return mask;
+    names = next; mask = next.size ? new Uint8Array(N) : null;
+    for (const i of next) mask![Number(i)] = 1;
+    return mask;
+  };
+  return { target: held as Target, chosen: () => maskOf(held.chosen()), set: (next: Chosen) => page.push({ kind: "once", command: replace(next) }) };
 };
 
 /** Takes a tool in hand. It reaches whatever accepts its effects. */
 export const take = (m: Machine, tool: Tool, inputs: () => Stream<Input>, targets: readonly Target[]) =>
-  tool === "select" ? pickUp(m, "hand", select, gripType(chosenType), inputs(), targets) : pickUp(m, "hand", tool === "move" ? move : paint, gripType(changesType<Numbers>(KEYS)), inputs(), targets);
+  tool === "select" ? pickUp(m, "hand", select, selectionGrip, inputs(), targets) : pickUp(m, "hand", tool === "move" ? move : paint, gripType(changesType<Numbers>(KEYS)), inputs(), targets);

@@ -100,6 +100,18 @@ export const gripType = <C>(command: Type<C>): Type<Grip<C>> =>
         ((value.kind === 'apply' || value.kind === 'once') && command.is(value.command))),
   );
 
+/**
+ * The type of the lists of grips whose commands have the type `command`. An instrument that must send
+ * two grips in one step, such as an `apply` followed by an `end`, sends them as one list.
+ */
+export const gripListType = <C>(command: Type<C>): Type<readonly Grip<C>[]> => {
+  const single = gripType(command);
+  return opaqueType(
+    `grip list ${JSON.stringify(command.shape)}`,
+    (value): value is readonly Grip<C>[] => Array.isArray(value) && value.every(single.is),
+  );
+};
+
 export type Signed<C> = { readonly by: string; readonly grip: Grip<C> };
 
 const byName = (a: Signed<unknown>, b: Signed<unknown>): number => (a.by < b.by ? -1 : a.by > b.by ? 1 : 0);
@@ -131,9 +143,14 @@ export const admit = <C>(
   }
 };
 
-/** The port of a held target, and the function that binds an instrument's grips to it. */
+/**
+ * The port of a held target, and the function that binds an instrument's grips to it. An instrument
+ * sends either one grip per step or one list of grips per step; the grips of a list are obeyed in
+ * their order.
+ */
 export const heldPort = <C>(m: Machine, router: Router, name: string, command: Type<C>) => {
   const single = gripType(command);
+  const list = gripListType(command);
   const bags = signature(
     opaqueType(`grips ${JSON.stringify(command.shape)}`, (value): value is readonly Signed<C>[] => Array.isArray(value)),
     bag<Signed<C>>(byName),
@@ -145,19 +162,21 @@ export const heldPort = <C>(m: Machine, router: Router, name: string, command: T
   let open = true;
   const target: Target = {
     name,
-    // The instrument's type is compared with one grip; the port itself carries bags of signed grips.
+    // The instrument's type is compared with one grip and with a list of grips; the port itself carries
+    // bags of signed grips. The bag's merge sorts by name with a stable sort, so the grips of one list
+    // keep their order.
     accept: (candidate) => {
       const fit = compatible(candidate.type, single);
-      if (fit.ok === false) return { ok: false, reason: 'type-mismatch', at: fit.at, why: fit.why };
+      const fitsList = compatible(candidate.type, list).ok;
+      if (fit.ok === false && !fitsList) return { ok: false, reason: 'type-mismatch', at: fit.at, why: fit.why };
+      const sign = (grip: Grip<C>): Signed<C> => ({ by: candidate.name, grip });
       const verdict = inlet.bind({
         name: candidate.name,
         type: bags.type,
         stream: () =>
-          map(
-            m,
-            (grip: Grip<C>): readonly Signed<C>[] => [{ by: candidate.name, grip }],
-            refine(m, single.is, candidate.stream()),
-          ),
+          fitsList
+            ? map(m, (grips: readonly Grip<C>[]): readonly Signed<C>[] => grips.map(sign), refine(m, list.is, candidate.stream()))
+            : map(m, (grip: Grip<C>): readonly Signed<C>[] => [sign(grip)], refine(m, single.is, candidate.stream())),
       });
       if (verdict.ok === false) return verdict;
       return {
@@ -184,7 +203,7 @@ export const heldPort = <C>(m: Machine, router: Router, name: string, command: T
  * A substrate that obeys one instrument at a time, and whose state the machine holds: the fold of the
  * commands it obeyed. The commands need no merge: the hold is what excludes concurrent inputs.
  * When grips of several instruments arrive in one step, they are handled in the order of the
- * instruments' names. An instrument sends at most one grip per step.
+ * instruments' names. An instrument sends at most one grip, or one list of grips, per step.
  */
 export const heldSubstrate = <S, C>(
   m: Machine,

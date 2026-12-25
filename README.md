@@ -173,7 +173,7 @@ An instrument sends a held substrate one of four grips: `begin`, `apply` with a 
 
 `heldSubstrate` keeps the state in the machine, as the fold of the commands it obeyed. `heldPerformer` is for a state owned elsewhere and mutated in place, such as an application's document: it follows the same protocol and calls a function exactly once for each command it obeys. A fold with a side effect would run that effect once per consumer of the substrate's states.
 
-A refused `begin` produces nothing on the port. An instrument learns of it only if its environment feeds the substrate's `holder()` back to it as an input. An instrument sends at most one grip per step.
+A refused `begin` produces nothing on the port. An instrument learns of it only if its environment feeds the substrate's `holder()` back to it as an input. An instrument sends at most one grip per step, or one list of grips per step, whose type is `gripListType(command)`. The grips of a list are obeyed in their order: this is how an instrument applies a last command and ends its hold in the same step.
 
 ### Picking up and putting down
 
@@ -219,7 +219,12 @@ A channel's name is free again once the channel is closed. Computations wait on 
 
 `src/displacement.ts` holds the contract of the instruments that move a numeric value while the user drags, carried over from `displacement-techniques-sandbox`: a transfer function gives the next state and a function from the target's value to its next value. `Displacement<A>` adds what an environment needs to host such an instrument: its gain, its point of action, and the conversion of its points from one frame to another.
 
-`displacementInstrument(definition)` runs any such instrument against held targets, with no change to its transfer function. A press on a target begins the hold, each later input applies the function the transfer returned, and the release ends the hold. Its input carries the name of the target the instrument holds, which the environment knows; a second kind of input converts the points of the state to another frame.
+`displacementInstrument(definition)` runs any such instrument against held targets, with no change to its transfer function. A press on a target begins the hold, each later input applies the function the transfer returned, and the release ends the hold. Its input carries the name of the target the instrument holds, which the environment knows; a second kind of input converts the points of the state to another frame. It sends each step's grips as one list, of type `displacementGrip`.
+
+Two more kinds of input modulate and cancel a drag:
+
+- `{ kind: 'gain', value }` sets a gain, 1 until the first one arrives. During a hold, each movement of the pointer is multiplied by this gain before the instrument's transfer function receives it, so no instrument needs to change. The fed gain multiplies the instrument's own gain, `Displacement.gain`; `displacementGain(definition, state)` gives the product. A gain acts on the movements that follow it and not on earlier ones: on a slider at 100 with one value per pixel, a gain of 2 fed before a move of 10 pixels gives 120, and fed after it gives 110. A router can bind any level source to this input, such as a modifier key from `fromKeyboard`.
+- `{ kind: 'abort' }` cancels the drag. The instrument keeps the target's value at the press, and on an abort during a hold it sends two grips in one step: an `apply` of the constant function that gives that value, then an `end`. The instrument is then released, as after a release.
 
 `displacementOnPlane(definition)` runs the same instruments against the elements of a container whose elements have a position, such as the vertices of a drawing or the panels of an interface. A position has one number per screen axis. The instrument runs once per axis, with no change to its transfer function: each run receives the pointer with its own axis first and the element's number along that axis. The two functions the runs return make one function on the position, which the container receives as a `move` command. An element that moves along one axis only gives the other run no target. The container is held from the press to the release. `marksOfDisplacement` gives the mark of the element held, or of the element under the pointer.
 
@@ -244,6 +249,12 @@ A domain is not yet a run-time type: a binding still checks only that a value is
 ### Type
 
 `typeInstrument` holds a text. Its inputs add a character, remove the last one, or remove them all. A press on an element sends the text to the element's container in a `write` command, the fourth command a container obeys; the element decides what the text means to it. After a press that sent the text, the text stays, so that it can be sent to another element, and the next character replaces it. `marksOfType` names the element a press would write to.
+
+### Selection
+
+`createSelection(machine, router, name, initial)` is a held substrate whose state is a set of names, such as the names of the targets that one drag should move together. `chosen()` gives the set it holds now. It obeys three commands: `add` merges names into the set by union, `remove` takes names out of it, and `replace` makes them the whole set.
+
+`select(name)` is the instrument that writes to the selection called `name`. Each of its inputs is one of the three commands, which it sends as a `once` grip; it never holds the selection. Two `add` of different names give the same set in either order, because union is commutative. The selection is held and not merged because `remove` and `replace` do not commute with `add`, so no commutative merge of the three commands exists.
 
 ### Checking the lifecycle
 
