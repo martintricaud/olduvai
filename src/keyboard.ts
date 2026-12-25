@@ -47,6 +47,13 @@ export const fromKeyboard = <K extends string>(m: Machine, target: EventTarget, 
       },
     ],
     ['keyup', (event) => named(event)?.level.push(false)],
+    // A key released while the window has no focus sends no keyup: losing focus releases every key.
+    [
+      'blur',
+      () => {
+        for (const each of channels) each.level.push(false);
+      },
+    ],
   ];
   for (const [type, listener] of listeners) target.addEventListener(type, listener);
 

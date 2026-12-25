@@ -64,6 +64,20 @@ describe('fromKeyboard', () => {
     expect(levelsAfter(['Alt', 'Shift'])).toEqual(levelsAfter(['Shift', 'Alt']));
   });
 
+  it('releases every key when the target loses focus', () => {
+    const m = createMachine();
+    const target = new EventTarget();
+    const keyboard = fromKeyboard(m, target, ['Shift', 'Alt']);
+    const shift = collected(m, keyboard.keys.Shift.level.stream());
+    const alt = collected(m, keyboard.keys.Alt.level.stream());
+
+    dispatch(target, 'keydown', { key: 'Shift', repeat: false });
+    dispatch(target, 'keydown', { key: 'Alt', repeat: false });
+    dispatch(target, 'blur', {});
+    expect(shift).toEqual([true, false]);
+    expect(alt).toEqual([true, false]);
+  });
+
   it('ignores a key that is not in the list', () => {
     const m = createMachine();
     const target = new EventTarget();
