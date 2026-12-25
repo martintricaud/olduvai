@@ -1,8 +1,8 @@
-# oldowan
+# olduvai
 
-`oldowan` is a TypeScript library for instrumental interaction: interfaces in which the user picks up instruments and applies them to substrates, following Michel Beaudouin-Lafon's model and Martin Tricaud's extension of it (PhD dissertation, Université Paris-Saclay, 2024). It has no user interface.
+`olduvai` is a TypeScript library for instrumental interaction: interfaces in which the user picks up instruments and applies them to substrates, following Michel Beaudouin-Lafon's model and Martin Tricaud's extension of it (PhD dissertation, Université Paris-Saclay, 2024). It has no user interface.
 
-It currently depends on no other package at run time. A package it depends on must be bundled into its build at build time, so that an application that installs `oldowan` installs no other package with it. Its exported functions and types must use only plain functions and plain data, never a value or a type from a bundled library. The reason is that an application can hold its own copy of the same library, and a value that a library checks with `instanceof` fails that check when it comes from the other copy.
+It currently depends on no other package at run time. A package it depends on must be bundled into its build at build time, so that an application that installs `olduvai` installs no other package with it. Its exported functions and types must use only plain functions and plain data, never a value or a type from a bundled library. The reason is that an application can hold its own copy of the same library, and a value that a library checks with `instanceof` fails that check when it comes from the other copy.
 
 The library is planned in five layers.
 
@@ -21,7 +21,7 @@ Two inputs can reach the same state with no defined order between them: two hand
 "Set the value to v" has no such merge, because the result depends on which change came last. A stream that can receive concurrent inputs carries displacements merged by addition, levels merged by maximum, or sets merged by union.
 
 ```ts
-import { declared, record, vector, max } from 'oldowan';
+import { declared, record, vector, max } from 'olduvai';
 
 // A pen's movement and pressure, merged field by field.
 const motion = declared(record({ d: vector(2), p: max }), [
@@ -51,7 +51,7 @@ The machine follows the reactive semantics of Async RaTT (Bahr and Møgelberg, "
 - At the end of a step, every delayed computation that could have run in it is deleted, whether it ran or not. A program that only uses the combinators keeps a heap of constant size.
 
 ```ts
-import { createMachine, from, interleave, scan, sum } from 'oldowan';
+import { createMachine, from, interleave, scan, sum } from 'olduvai';
 
 const m = createMachine();
 const left = m.pushChannel<number>('left');
@@ -108,7 +108,7 @@ A **source** is a named stream of changes with its signature. A **port** is a na
 One hand moves a value; a continuous stream from the other hand sets the gain of that movement. The gain is a stream bound to a port, so the user can rebind it to another device while the program runs. This is `test/bimanual.test.ts`.
 
 ```ts
-import { createMachine, createRouter, from, max, port, scalarType, signature, snapshot, source, vector, vectorType } from 'oldowan';
+import { createMachine, createRouter, from, max, port, scalarType, signature, snapshot, source, vector, vectorType } from 'olduvai';
 
 const m = createMachine();
 const router = createRouter(m);
@@ -178,7 +178,7 @@ A refused `begin` produces nothing on the port. An instrument learns of it only 
 An instrument does not find its target itself: its input carries what is under the pointer. The Targeting section below describes how an application resolves that from its interface.
 
 ```ts
-import { clamp, createMachine, createRouter, endoType, from, gripType, heldSubstrate, linearChart, pickUp, scalarType } from 'oldowan';
+import { clamp, createMachine, createRouter, endoType, from, gripType, heldSubstrate, linearChart, pickUp, scalarType } from 'olduvai';
 import { displaceHeld } from './examples/displace';
 import type { DisplaceInput } from './examples/displace';
 
@@ -259,7 +259,7 @@ These cases do not cover the DOM or a real device: every test uses synthetic inp
 `constrainedSubstrate(machine, router, name, initial, relations)` holds several values related by rules. Each value is a held target, so a displacement instrument acts on a number with no change, and several instruments may hold different values at once. `groups` declares held targets over several values, for an instrument that moves them together, such as the two numbers of a position.
 
 ```ts
-import { above, constrainedSubstrate, createMachine, createRouter, equal, Range } from 'oldowan';
+import { above, constrainedSubstrate, createMachine, createRouter, equal, Range } from 'olduvai';
 
 const m = createMachine();
 const boxes = constrainedSubstrate(m, createRouter(m), 'boxes', { a: 0, b: 60, c: 130 }, {
