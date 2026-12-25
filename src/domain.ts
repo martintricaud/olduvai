@@ -80,3 +80,36 @@ export const cyclic = (n: number, track = DOMAIN_TRACK): Domain => ({
   into: (v) => ((Math.round(v) % n) + n) % n,
   chart: additive(n / track, [-Infinity, Infinity]),
 });
+
+/**
+ * The reals from 0 up to `period`, excluded: a drag past `period` continues from 0. `track` pixels make one turn.
+ * For hues and for angles shown modulo a turn.
+ */
+export const cyclicReals = (period: number, track = DOMAIN_TRACK): Domain => ({
+  name: `reals modulo ${period}`,
+  into: (v) => {
+    const rest = v % period;
+    // Adding `period` to a tiny negative rest can round to `period` itself; the second `%` brings it to 0.
+    return rest < 0 ? (rest + period) % period : rest;
+  },
+  chart: additive(period / track, [-Infinity, Infinity]),
+});
+
+/** Every real number, for an angle that keeps its count of turns. `track` pixels add `period`. */
+export const turns = (period: number, track = DOMAIN_TRACK): Domain => ({
+  name: `reals, ${period} per turn`,
+  into: (v) => v,
+  chart: additive(period / track, [-Infinity, Infinity]),
+});
+
+/**
+ * The integers from 0 to `n - 1`: the indices of a finite ordered set of `n` options, such as a dropdown's.
+ * `oneOf(2)` is the boolean domain, with 0 for false. `into` rounds and stops at both ends; `track` pixels
+ * go from the first index to the last.
+ */
+export const oneOf = (n: number, track = DOMAIN_TRACK): Domain => ({
+  name: `one of ${n}`,
+  into: (v) => clamp(0, n - 1, Math.round(v)),
+  // A set of one option has no distance to cover; a step of 1 / track keeps the chart invertible.
+  chart: additive(Math.max(n - 1, 1) / track, [0, n - 1]),
+});

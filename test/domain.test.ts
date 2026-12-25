@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { displace } from '../src/displacement';
-import { atLeast, cyclic, interval, member, ratio, reals, whole } from '../src/domain';
+import { DOMAIN_TRACK, atLeast, cyclic, cyclicReals, interval, member, oneOf, ratio, reals, turns, whole } from '../src/domain';
 import type { Domain } from '../src/domain';
 
 const DOMAINS: readonly Domain[] = [
@@ -11,16 +11,24 @@ const DOMAINS: readonly Domain[] = [
   whole(interval(1, 2000)),
   whole(atLeast(0)),
   cyclic(12),
+  cyclicReals(360),
+  turns(360),
+  oneOf(2),
+  oneOf(5),
+  oneOf(1),
 ];
 const SAMPLES = [-250.4, -3, -1, -0.2, 0, 0.5, 1, 2.6, 7, 11.5, 12, 14.6, 99.9, 2000.4, 1e6];
 
-/** The value after a press on `from` and a drag of `pixels`, as the target stores it. */
-const dragged = (domain: Domain, from: number, pixels: number): number => {
+/** The number displace computes after a press on `from` and a drag of `pixels`, before the target applies `into`. */
+const moved = (domain: Domain, from: number, pixels: number): number => {
   const { transfer, attrs } = displace.instrument;
   const [pressed] = transfer({ kind: 'press', target: { chart: domain.chart, value: from } }, attrs);
   const [, endo] = transfer({ kind: 'move', p: { x: pixels, y: 0 } }, pressed);
-  return domain.into(endo(from));
+  return endo(from);
 };
+
+/** The value after a press on `from` and a drag of `pixels`, as the target stores it. */
+const dragged = (domain: Domain, from: number, pixels: number): number => domain.into(moved(domain, from, pixels));
 
 describe('every domain', () => {
   it('brings a number into the set in one application', () => {
@@ -62,6 +70,26 @@ describe('the sets', () => {
     expect(cyclic(12).into(12)).toBe(0);
     expect(cyclic(12).into(14.6)).toBe(3);
   });
+
+  it('wraps the reals modulo a period, and keeps the fraction', () => {
+    expect(member(cyclicReals(360), 360)).toBe(false);
+    expect(member(cyclicReals(360), 359.5)).toBe(true);
+    expect(cyclicReals(360).into(370)).toBe(10);
+    expect(cyclicReals(360).into(-90.5)).toBe(269.5);
+    expect(cyclicReals(360).into(-1e-14)).toBe(0);
+  });
+
+  it('keeps the count of turns of an unwrapped angle', () => {
+    expect(turns(360).into(370)).toBe(370);
+    expect(member(turns(360), -725)).toBe(true);
+  });
+
+  it('rounds to an index of a finite set, and stops at both ends', () => {
+    expect(oneOf(2).into(0.6)).toBe(1);
+    expect(oneOf(2).into(-3)).toBe(0);
+    expect(oneOf(5).into(7)).toBe(4);
+    expect(oneOf(1).into(3)).toBe(0);
+  });
 });
 
 describe('a drag with displace', () => {
@@ -87,5 +115,25 @@ describe('a drag with displace', () => {
   it('continues from 0 past the last integer modulo n', () => {
     expect(dragged(cyclic(12), 10, 50)).toBe(1);
     expect(dragged(cyclic(12), 1, -50)).toBe(10);
+  });
+
+  it('adds a period over a track of the reals modulo it, and lands on the start value', () => {
+    expect(moved(cyclicReals(360), 30, DOMAIN_TRACK) - 30).toBeCloseTo(360, 9);
+    expect(dragged(cyclicReals(360), 30, DOMAIN_TRACK)).toBeCloseTo(30, 9);
+    expect(dragged(cyclicReals(360), 30, -DOMAIN_TRACK)).toBeCloseTo(30, 9);
+    expect(dragged(cyclicReals(360), 350, DOMAIN_TRACK / 18)).toBeCloseTo(10, 9);
+  });
+
+  it('adds a period over a track of an unwrapped angle, and keeps it', () => {
+    expect(dragged(turns(360), 30, DOMAIN_TRACK)).toBeCloseTo(390, 9);
+    expect(dragged(turns(360, 100), 30, -150)).toBeCloseTo(-510, 9);
+  });
+
+  it('goes from the first index of a finite set to the last over a track', () => {
+    expect(dragged(oneOf(5), 0, DOMAIN_TRACK)).toBe(4);
+    expect(dragged(oneOf(5), 0, DOMAIN_TRACK / 4)).toBe(1);
+    expect(dragged(oneOf(2), 0, DOMAIN_TRACK / 2 + 1)).toBe(1);
+    expect(dragged(oneOf(2), 0, DOMAIN_TRACK / 2 - 1)).toBe(0);
+    expect(dragged(oneOf(1), 0, 50)).toBe(0);
   });
 });

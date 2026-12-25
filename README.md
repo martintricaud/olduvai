@@ -233,6 +233,9 @@ A numeric target declares a `Domain`: the set of numbers its value belongs to, a
 | `ratio(min, max)` | the same set, for a quantity compared by ratio | multiplies by an equal factor; 200 pixels cover the interval |
 | `whole(domain)` | the integers of another domain | as that domain, then rounded |
 | `cyclic(n)` | the integers modulo `n` | adds an equal amount and continues from 0 past `n - 1`; 200 pixels make one turn |
+| `cyclicReals(period)` | the reals modulo `period`, from 0 up to `period` excluded | adds an equal amount and continues from 0 past `period`; 200 pixels make one turn |
+| `turns(period)` | every real number, for an angle that keeps its count of turns | adds an equal amount; 200 pixels add `period` |
+| `oneOf(n)` | the integers from 0 to `n - 1`, the indices of `n` options; `oneOf(2)` is the boolean domain | adds an equal amount, then rounded, and stops at 0 and `n - 1`; 200 pixels go from the first index to the last |
 
 A domain is not yet a run-time type: a binding still checks only that a value is a scalar.
 
