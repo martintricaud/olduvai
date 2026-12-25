@@ -1,9 +1,29 @@
 {
   "name": "olduvai",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "description": "A library for instrumental interaction: typed streams with declared merges, input routing, instruments, substrates, constraints and targeting",
+  "license": "MIT",
+  "author": "Martin Tricaud",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/martintricaud/olduvai.git"
+  },
+  "homepage": "https://github.com/martintricaud/olduvai#readme",
+  "keywords": [
+    "instrumental-interaction",
+    "hci",
+    "input",
+    "streams",
+    "constraints",
+    "instruments"
+  ],
   "type": "module",
   "packageManager": "pnpm@11.1.1",
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

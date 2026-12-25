@@ -2,6 +2,8 @@
 
 `olduvai` is a TypeScript library for instrumental interaction: interfaces in which the user picks up instruments and applies them to substrates, following Michel Beaudouin-Lafon's model and Martin Tricaud's extension of it (PhD dissertation, Université Paris-Saclay, 2024). It has no user interface.
 
+It is published on npm under the MIT license: `pnpm add olduvai`. The package holds the built `dist/` only.
+
 It currently depends on no other package at run time. A package it depends on must be bundled into its build at build time, so that an application that installs `olduvai` installs no other package with it. Its exported functions and types must use only plain functions and plain data, never a value or a type from a bundled library. The reason is that an application can hold its own copy of the same library, and a value that a library checks with `instanceof` fails that check when it comes from the other copy.
 
 The library is planned in five layers.
