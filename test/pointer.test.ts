@@ -4,7 +4,7 @@ import type { Machine, Stream } from '../src/machine';
 import { fromPointer } from '../src/pointer';
 import { createRouter, port } from '../src/routing';
 import { scan } from '../src/signal';
-import { vector } from '../src/monoid';
+import { or, vector } from '../src/monoid';
 import { scalarType, signature, vectorType } from '../src/type';
 import { sum } from '../src/monoid';
 
@@ -58,6 +58,62 @@ describe('fromPointer', () => {
     expect(tilt).toEqual([[30, 10]]);
     expect(buttons).toEqual([true, false]);
     expect(wheel).toEqual([120]);
+  });
+
+  it('turns the right level on for a pointerdown of button 2, leaves left off, and turns it off on pointerup', () => {
+    const m = createMachine();
+    const target = new EventTarget();
+    const pointer = fromPointer(m, target);
+    const left = collected(m, pointer.left.stream());
+    const middle = collected(m, pointer.middle.stream());
+    const right = collected(m, pointer.right.stream());
+
+    dispatch(target, 'pointerdown', { button: 2, buttons: 2 });
+
+    expect(right).toEqual([true]);
+    expect(left).toEqual([]);
+
+    dispatch(target, 'pointerup', { button: 2, buttons: 0 });
+
+    expect(right).toEqual([true, false]);
+    expect(left).toEqual([]);
+    expect(middle).toEqual([]);
+    expect(pointer.right.name).toBe('pointer:right');
+    expect(pointer.right.merge).toBe(or);
+  });
+
+  it('follows a second button pressed and released during a drag, which arrives as a pointermove', () => {
+    const m = createMachine();
+    const target = new EventTarget();
+    const pointer = fromPointer(m, target);
+    const left = collected(m, pointer.left.stream());
+    const middle = collected(m, pointer.middle.stream());
+
+    dispatch(target, 'pointerdown', { button: 0, buttons: 1 });
+    dispatch(target, 'pointermove', { movementX: 1, movementY: 0, button: -1, buttons: 1 });
+    dispatch(target, 'pointermove', { movementX: 0, movementY: 0, button: 1, buttons: 5 });
+    dispatch(target, 'pointermove', { movementX: 1, movementY: 0, button: -1, buttons: 5 });
+    dispatch(target, 'pointermove', { movementX: 0, movementY: 0, button: 1, buttons: 1 });
+    dispatch(target, 'pointerup', { button: 0, buttons: 0 });
+
+    expect(left).toEqual([true, false]);
+    expect(middle).toEqual([true, false]);
+  });
+
+  it('turns every button level off when the target loses focus', () => {
+    const m = createMachine();
+    const target = new EventTarget();
+    const pointer = fromPointer(m, target);
+    const left = collected(m, pointer.left.stream());
+    const right = collected(m, pointer.right.stream());
+
+    dispatch(target, 'pointerdown', { button: 0, buttons: 1 });
+    dispatch(target, 'pointermove', { movementX: 0, movementY: 0, button: 2, buttons: 3 });
+    dispatch(target, 'blur', {});
+    dispatch(target, 'blur', {});
+
+    expect(left).toEqual([true, false]);
+    expect(right).toEqual([true, false]);
   });
 
   it('binds to the ports of matching shape, and is refused by the others', () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createMachine } from '../src/machine';
 import type { Machine, Stream } from '../src/machine';
 import { max, record, sum, vector } from '../src/monoid';
-import { createRouter, port, source } from '../src/routing';
+import { axis, createRouter, port, source } from '../src/routing';
 import type { Binding } from '../src/routing';
 import { from, scan } from '../src/signal';
 import { recordType, scalarType, signature, vectorType } from '../src/type';
@@ -237,5 +237,66 @@ describe('the routing table', () => {
     again.bind(wheelSource);
     wheel.push(3);
     expect(later).toEqual([3]);
+  });
+});
+
+describe('axis', () => {
+  it('is a scalar source of one component of a vector source, named after it and merged by sum', () => {
+    const m = createMachine();
+    const router = createRouter(m);
+    const pointer = m.pushChannel<readonly number[]>('pointer');
+    const movement = source('pointer:movement', MOVEMENT, () => from(m, pointer));
+    const y = axis(m, movement, 1);
+    const speed = router.open(port('speed', AMOUNT));
+    const seen = collected(m, speed.stream());
+
+    expect(y.name).toBe('pointer:movement[1]');
+    expect(y.type.shape).toEqual({ kind: 'scalar' });
+    expect(y.merge).toBe(sum);
+    expect(speed.bind(y).ok).toBe(true);
+    pointer.push([3, -1]);
+    pointer.push([2, 4]);
+
+    expect(seen).toEqual([-1, 4]);
+    expect(router.bindings()).toEqual([{ source: 'pointer:movement[1]', port: 'speed' }]);
+  });
+
+  it('is refused by a vector port with the reason', () => {
+    const m = createMachine();
+    const router = createRouter(m);
+    const pointer = m.pushChannel<readonly number[]>('pointer');
+    const x = axis(m, source('pointer:movement', MOVEMENT, () => from(m, pointer)), 0);
+    const delta = router.open(port('delta', MOVEMENT));
+
+    expect(delta.bind(x)).toEqual({ ok: false, reason: 'type-mismatch', at: '$', why: 'scalar where vector of 2 is expected' });
+    expect(router.bindings()).toEqual([]);
+  });
+
+  it('throws for a component the vector does not have', () => {
+    const m = createMachine();
+    const pointer = m.pushChannel<readonly number[]>('pointer');
+    const movement = source('pointer:movement', MOVEMENT, () => from(m, pointer));
+
+    expect(() => axis(m, movement, 2)).toThrow(/no component 2/);
+    expect(() => axis(m, movement, -1)).toThrow(/no component -1/);
+  });
+});
+
+describe('two changes to the table in one step', () => {
+  it('give a table that holds both', () => {
+    const { m, router, wheel, speed, wheelSource, knobSource } = setup();
+    const gain = router.open(port('gain', AMOUNT));
+    // A bind made from an output runs inside the step that the output reacts to.
+    m.output(from(m, wheel), () => {
+      speed.bind(knobSource);
+      gain.bind(wheelSource);
+    });
+
+    wheel.push(1);
+
+    expect(router.bindings()).toEqual([
+      { source: 'knob', port: 'speed' },
+      { source: 'wheel', port: 'gain' },
+    ]);
   });
 });

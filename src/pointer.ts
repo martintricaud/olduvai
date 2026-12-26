@@ -29,9 +29,13 @@ const TILT = signature(vectorType(2), largest, [
 const PRESSED = signature(booleanType, or, [true, false]);
 const SCROLL = signature(scalarType, sum, [100, -50]);
 
+/** The bit of `PointerEvent.buttons` that each button sets while it is down. */
+const BUTTON_BITS = { left: 1, right: 2, middle: 4 } as const;
+
 /**
  * The sources a pointer or a pen gives, fed by the Pointer Events of `target`.
  * They carry changes: a movement, not a position, since two positions have no commutative merge.
+ * `left`, `middle` and `right` are the levels of each button, and `buttons` whether any button is down.
  */
 export const fromPointer = (m: Machine, target: EventTarget, name = 'pointer') => {
   const movement = m.pushChannel<readonly number[]>(`${name}:movement`);
@@ -39,6 +43,22 @@ export const fromPointer = (m: Machine, target: EventTarget, name = 'pointer') =
   const tilt = m.pushChannel<readonly number[]>(`${name}:tilt`);
   const buttons = m.pushChannel<boolean>(`${name}:buttons`);
   const wheel = m.pushChannel<number>(`${name}:wheel`);
+  const levels = (['left', 'middle', 'right'] as const).map((button) => ({
+    bit: BUTTON_BITS[button],
+    channel: m.pushChannel<boolean>(`${name}:${button}`),
+    down: false,
+  }));
+
+  // A second button pressed while another is down sends a pointermove, not a pointerdown:
+  // each level follows its bit of `buttons` on every event that carries it, and produces only its changes.
+  const follow = (pressed: number): void => {
+    for (const level of levels) {
+      const down = (pressed & level.bit) !== 0;
+      if (down === level.down) continue;
+      level.down = down;
+      level.channel.push(down);
+    }
+  };
 
   const listeners: ReadonlyArray<readonly [string, (event: Event) => void]> = [
     [
@@ -47,13 +67,30 @@ export const fromPointer = (m: Machine, target: EventTarget, name = 'pointer') =
         movement.push([numericField(event, 'movementX'), numericField(event, 'movementY')]);
         pressure.push(numericField(event, 'pressure'));
         tilt.push([Math.abs(numericField(event, 'tiltX')), Math.abs(numericField(event, 'tiltY'))]);
+        follow(numericField(event, 'buttons'));
       },
     ],
-    ['pointerdown', (event) => buttons.push(numericField(event, 'buttons') !== 0)],
-    ['pointerup', (event) => buttons.push(numericField(event, 'buttons') !== 0)],
+    [
+      'pointerdown',
+      (event) => {
+        buttons.push(numericField(event, 'buttons') !== 0);
+        follow(numericField(event, 'buttons'));
+      },
+    ],
+    [
+      'pointerup',
+      (event) => {
+        buttons.push(numericField(event, 'buttons') !== 0);
+        follow(numericField(event, 'buttons'));
+      },
+    ],
     ['wheel', (event) => wheel.push(numericField(event, 'deltaY'))],
+    // A button released while the window has no focus sends no pointerup: losing focus releases every button.
+    ['blur', () => follow(0)],
   ];
   for (const [type, listener] of listeners) target.addEventListener(type, listener);
+
+  const [left, middle, right] = levels.map(({ channel }) => source(channel.name, PRESSED, () => from(m, channel)));
 
   return {
     movement: source(movement.name, MOVEMENT, () => from(m, movement)),
@@ -61,6 +98,9 @@ export const fromPointer = (m: Machine, target: EventTarget, name = 'pointer') =
     tilt: source(tilt.name, TILT, () => from(m, tilt)),
     buttons: source(buttons.name, PRESSED, () => from(m, buttons)),
     wheel: source(wheel.name, SCROLL, () => from(m, wheel)),
+    left,
+    middle,
+    right,
     dispose: (): void => {
       for (const [type, listener] of listeners) target.removeEventListener(type, listener);
     },
