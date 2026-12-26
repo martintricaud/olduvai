@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { above, bijection, equal, Range, settle } from '../src/constraint';
+import { above, bijection, Cyclic, equal, Range, settle } from '../src/constraint';
 
 describe('settle', () => {
   it('agrees with every solution found by enumeration, on random problems', () => {
@@ -42,5 +42,55 @@ describe('settle', () => {
     const state = { values: { x: 2, y: 4 }, allowed: { x: new Range(0, 10), y: new Range(0, 100) }, rules: [square], stay: { y: -1 } };
     expect(settle(state, [{ on: 'x', target: 3, rank: 1 }])).toEqual({ ok: true, values: { x: 3, y: 9 } });
     expect(settle({ ...state, rules: [square, equal('pin', 'x', 'y')] }, [{ on: 'x', target: 3, rank: 1 }]).ok).toBe(false);
+  });
+});
+
+describe('Cyclic', () => {
+  const hues = new Cyclic(360);
+
+  it('wraps a value into [0, period), and a second wrap changes nothing', () => {
+    expect(hues.nearest(370)).toEqual({ value: 10, distance: 0 });
+    expect(hues.nearest(-10).value).toBe(350);
+    // 360 - 1e-14 rounds to 360; the value must still be 0 and not 360.
+    expect(hues.nearest(-1e-14).value).toBe(0);
+    for (const v of [370, -10, -1e-14, 720.5, -725, 359.99999999999994]) {
+      const once = hues.nearest(v).value;
+      expect(hues.nearest(once).value).toBe(once);
+    }
+  });
+
+  it('measures the shorter way round the circle', () => {
+    expect(hues.distance(350, 10)).toBe(20);
+    expect(hues.distance(10, 350)).toBe(20);
+    expect(hues.distance(10, 370)).toBe(0);
+  });
+
+  it('meets a Cyclic set of the same period as itself, and a Range as that range wrapped into the period', () => {
+    expect(hues.meet(new Cyclic(360)).same(hues)).toBe(true);
+    const arc = hues.meet(new Range(350, 370));
+    expect(arc.same(new Cyclic(360, -10, 20))).toBe(true);
+    expect(arc.nearest(5)).toEqual({ value: 5, distance: 0 });
+    expect(arc.nearest(30)).toEqual({ value: 10, distance: 20 });
+    expect(arc.nearest(340)).toEqual({ value: 350, distance: 10 });
+    expect(hues.meet(new Range(-100, 300)).same(hues)).toBe(true);
+    expect(hues.meet(new Range(5, 1)).empty).toBe(true);
+  });
+
+  it('leaves nothing where two arcs have two pieces in common', () => {
+    const long = new Cyclic(360, 250, 210);
+
+    expect(long.meet(new Range(0, 300)).empty).toBe(true);
+    expect(long.meet(new Range(270, 300)).same(new Cyclic(360, 270, 30))).toBe(true);
+  });
+
+  it('refuses to meet a Cyclic set of another period', () => {
+    expect(() => hues.meet(new Cyclic(1))).toThrow();
+  });
+
+  it('lets a wish past the period continue from 0', () => {
+    const state = { values: { h: 350 }, allowed: { h: hues }, rules: [] };
+
+    expect(settle(state, [{ on: 'h', target: 370, rank: 1 }])).toEqual({ ok: true, values: { h: 10 } });
+    expect(settle(state, [{ on: 'h', target: -5, rank: 1 }])).toEqual({ ok: true, values: { h: 355 } });
   });
 });

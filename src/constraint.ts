@@ -60,6 +60,101 @@ export class Range implements Allowed<number> {
   }
 }
 
+/** `v` modulo `period`, in [0, period). The arithmetic of `cyclicReals` in domain.ts. */
+const wrap = (v: number, period: number): number => {
+  const rest = v % period;
+  // Adding `period` to a tiny negative rest can round to `period` itself; the second `%` brings it to 0.
+  return rest < 0 ? (rest + period) % period : rest;
+};
+
+/**
+ * The reals modulo `period`, such as hues: a value moved past `period` continues from 0.
+ * `new Cyclic(period)` is the whole circle. `from` and `length` give an arc of it, the numbers from `from`
+ * going up by `length`; settling makes arcs when it looks for values near a wish.
+ *
+ * Two arcs whose common part would be two pieces are not covered: their `meet` is empty, so settling
+ * refuses or gives way further than needed. This needs two arcs that together are longer than the circle.
+ * One hand on a value and the value's wish to stay never make such arcs.
+ */
+export class Cyclic implements Allowed<number> {
+  readonly from: number;
+  readonly length: number;
+  constructor(
+    readonly period: number,
+    from = 0,
+    length = period,
+  ) {
+    const whole = length >= period;
+    this.from = whole ? 0 : wrap(from, period);
+    this.length = whole ? period : length;
+  }
+  get whole(): boolean {
+    return this.length >= this.period;
+  }
+  get empty(): boolean {
+    return this.length < -tolerance(this.period);
+  }
+  /**
+   * A `Range` shorter than the period is wrapped into it as an arc; a longer one allows every number
+   * modulo the period. Another `Cyclic` must have the same period.
+   */
+  meet(other: Allowed<number>): Cyclic {
+    if (other instanceof Range) {
+      if (other.empty) return new Cyclic(this.period, 0, -Infinity);
+      const length = Math.max(0, other.hi - other.lo);
+      return length >= this.period ? this : this.common(new Cyclic(this.period, other.lo, length));
+    }
+    if (other instanceof Cyclic && other.period === this.period) return this.common(other);
+    throw new Error(`a Cyclic set of period ${this.period} meets only a Range or a Cyclic set of the same period`);
+  }
+  /** The arc common to this one and `other`, or an empty set if the common part is empty or in two pieces. */
+  private common(other: Cyclic): Cyclic {
+    const { period } = this;
+    if (this.empty || other.empty) return new Cyclic(period, 0, -Infinity);
+    if (other.whole) return this;
+    if (this.whole) return other;
+    const slack = tolerance(period);
+    const start = wrap(other.from - this.from, period);
+    const pieces: (readonly [number, number])[] = [];
+    if (start <= this.length + slack) pieces.push([start, Math.min(this.length, start + other.length)]);
+    // The part of `other` that continues past `period` starts again at 0.
+    if (start + other.length - period >= -slack) pieces.push([0, Math.min(this.length, start + other.length - period)]);
+    const joined =
+      pieces.length === 2 && pieces[1][1] >= pieces[0][0] - slack
+        ? [[0, Math.max(pieces[0][1], pieces[1][1])] as const]
+        : pieces;
+    if (joined.length !== 1) return new Cyclic(period, 0, -Infinity);
+    const [[lo, hi]] = joined;
+    // Ends that cross only by rounding are one number, as in `Range.meet`.
+    return hi < lo ? new Cyclic(period, this.from + (lo + hi) / 2, 0) : new Cyclic(period, this.from + lo, hi - lo);
+  }
+  nearest(v: number): { readonly value: number; readonly distance: number } {
+    const value = wrap(v, this.period);
+    const offset = wrap(value - this.from, this.period);
+    if (this.whole || offset <= this.length) return { value, distance: 0 };
+    const toEnd = offset - this.length;
+    const toStart = this.period - offset;
+    return toStart < toEnd
+      ? { value: this.from, distance: toStart }
+      : { value: wrap(this.from + this.length, this.period), distance: toEnd };
+  }
+  around(v: number, r: number): Cyclic {
+    return new Cyclic(this.period, v - r, 2 * r);
+  }
+  same(other: Allowed<number>): boolean {
+    if (!(other instanceof Cyclic) || other.period !== this.period) return false;
+    if (this.empty || other.empty) return this.empty === other.empty;
+    const close = tolerance(this.period) / 100;
+    return Math.abs(this.length - other.length) <= close && this.distance(this.from, other.from) <= close;
+  }
+  /** The shorter way round the circle. */
+  distance(a: number, b: number): number {
+    const d = wrap(a - b, this.period);
+    // `wrap` can give -0, which `Math.abs` turns into 0.
+    return Math.abs(Math.min(d, this.period - d));
+  }
+}
+
 export type Rule = {
   readonly id: string;
   readonly on: readonly string[];

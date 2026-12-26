@@ -253,7 +253,7 @@ The target is a group of a constrained substrate (see Constraints), whose comman
 
 ```ts
 import { axis, constrainedSubstrate, createMachine, createRouter, displaceValues, fromKeyboard, fromPointer,
-  from, inputsOf, interval, cyclicReals, openValuePorts, pickUp, Range, valuesGrip } from 'olduvai';
+  from, inputsOf, interval, cyclicReals, Cyclic, openValuePorts, pickUp, Range, valuesGrip } from 'olduvai';
 import type { ValuesControl } from 'olduvai';
 
 declare const swatch: HTMLElement; // the element the user drags on
@@ -262,7 +262,7 @@ const m = createMachine();
 const router = createRouter(m);
 const names = ['h', 's', 'v'] as const;
 const colour = constrainedSubstrate(m, router, 'colour', { h: 120, s: 0.5, v: 0.5 }, {
-  allowed: { h: new Range(0, 360), s: new Range(0, 1), v: new Range(0, 1) },
+  allowed: { h: new Cyclic(360), s: new Range(0, 1), v: new Range(0, 1) },
   rules: [],
   groups: { hsv: names },
 });
@@ -282,7 +282,7 @@ const pad = pickUp(m, 'pad', displaceValues(names, { h: cyclicReals(360), s: int
 controls.push({ kind: 'press', to: 'colour.hsv', values: colour.current() });
 ```
 
-The hold is on the group from the press to the release. When Shift goes down during the drag, the rule moves x from the port of `s` to the port of `h`, and the next pixels change the hue; `s` stays at its last value. A rule without `insteadOf` makes x feed both ports, so one axis moves two numbers at once. The instrument applies only the chart of each domain, as every displacement instrument does; the target is responsible for `into`. The constrained substrate keeps each value in its allowed set and does not apply `into`. No allowed set of this version continues from 0 past its upper end, so on a constrained substrate a hue stops at 0 and at 360 instead of turning.
+The hold is on the group from the press to the release. When Shift goes down during the drag, the rule moves x from the port of `s` to the port of `h`, and the next pixels change the hue; `s` stays at its last value. A rule without `insteadOf` makes x feed both ports, so one axis moves two numbers at once. The instrument applies only the chart of each domain, as every displacement instrument does; the target is responsible for `into`. The constrained substrate keeps each value in its allowed set and does not apply `into`. The allowed set `Cyclic(360)` does for the hue what `cyclicReals(360)` does for a single target: a hue moved past 360 continues from 0.
 
 ### Domains
 
@@ -357,7 +357,7 @@ This is a constraint hierarchy (Borning, Freeman-Benson and Wilson 1992) whose r
 
 Moves settle from the values at the moment a hold last began or ended. A hand that goes back undoes what it pushed. Values that no rule relates to a hand are not touched.
 
-A value is a number with a `Range`, or anything for which an `Allowed` set is written: how two sets meet, which member is nearest, and how far apart two values are. `examples/histomages/field.ts` writes one for a property of 12,288 pixels.
+A value is a number with a `Range` or a `Cyclic` set, or anything for which an `Allowed` set is written: how two sets meet, which member is nearest, and how far apart two values are. `new Cyclic(period)` holds the reals modulo `period`, such as hues: the nearest member of any number is that number wrapped into [0, period), as `cyclicReals` wraps it. Its `distance` is the shorter way round the circle, so 350 and 10 are 20 apart, and its `meet` with a `Range` shorter than the period is that range wrapped onto the circle. `examples/histomages/field.ts` writes an `Allowed` set for a property of 12,288 pixels.
 
 ### Links
 
@@ -370,6 +370,7 @@ Beginning and ending a hold never call the solver. Relations without a solution 
 ### Limits
 
 - A `Range` has no holes. "Beside or below" is a choice between two ranges and cannot be a rule, so boxes that avoid each other in two dimensions are not covered.
+- A `Cyclic` set is the whole circle or one arc of it. Two arcs whose common part is in two pieces meet as an empty set, so settling refuses or gives way further than needed. This needs two arcs that are together longer than the circle; one hand on a value and the value's wish to stay never make them. The rules `equal`, `above` and `bijection` read their sets as ranges, so they must not relate a value whose set is `Cyclic`.
 - `bijection` relates two sides by any pair of inverse functions. It concludes only when one side is known. A movement it cannot satisfy is refused; it does not stop at the nearest possible value.
 - A `Domain` of integers has no `Allowed` set yet.
 - Parts of one value that share a wish, such as the pixels of a field, all give way by the same amount.

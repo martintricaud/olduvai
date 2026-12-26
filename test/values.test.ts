@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { constrainedSubstrate } from '../src/constrained';
-import { Range } from '../src/constraint';
+import { Cyclic, Range } from '../src/constraint';
+import type { Allowed } from '../src/constraint';
 import { interval, ratio } from '../src/domain';
 import { lifecycleViolations } from '../src/instrument';
 import { createMachine } from '../src/machine';
@@ -33,12 +34,13 @@ const MOVEMENT = signature(vectorType(2), vector(2), [
 /**
  * A colour as a constrained substrate `picker` with values h, s, v, a and group `color`; a pointer
  * whose x is bound to `s` and y to `v`; a Shift level; and `displaceValues` picked up as `pad`.
+ * `initial` and `hues`, the allowed set of h, replace those of the colour.
  */
-const setup = () => {
+const setup = (initial: Readonly<Record<string, number>> = INITIAL, hues: Allowed<number> = new Range(0, 360)) => {
   const m = createMachine();
   const router = createRouter(m);
-  const picker = constrainedSubstrate(m, router, 'picker', INITIAL, {
-    allowed: { h: new Range(0, 360), s: new Range(0, 1), v: new Range(0, 1), a: new Range(0, 1) },
+  const picker = constrainedSubstrate(m, router, 'picker', initial, {
+    allowed: { h: hues, s: new Range(0, 1), v: new Range(0, 1), a: new Range(0, 1) },
     rules: [],
     groups: { color: NAMES },
   });
@@ -164,6 +166,24 @@ describe('displaceValues on a constrained colour', () => {
     abort();
 
     expect(rounded(picker.current())).toEqual(INITIAL);
+    expect(picker.holder('color')).toBeUndefined();
+  });
+
+  it('turns h past 360 to 0 when its allowed set is Cyclic, and the abort still restores it', () => {
+    const start = { ...INITIAL, h: 350 };
+    const { picker, press, move, abort, setShift, router, x, ports, shift } = setup(start, new Cyclic(360));
+    router.rule({ while: shift, source: x, port: ports.h, insteadOf: ports.s });
+
+    press();
+    setShift(true);
+    move(DOMAINS.h.chart.toPixel(20));
+
+    expect(rounded(picker.current())).toEqual({ ...start, h: 10 });
+    expect(picker.holder('color')).toBe('pad');
+
+    abort();
+
+    expect(rounded(picker.current())).toEqual(start);
     expect(picker.holder('color')).toBeUndefined();
   });
 
