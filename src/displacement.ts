@@ -111,8 +111,9 @@ export const displace: Displacement<DisplaceAttrs> = {
  * `feed` carries one input, with the name of the target the instrument holds, or null: for a press, the
  * target under its point of action; afterwards, until the release, that same target.
  * `reframe` converts the points of the state from one frame to another, and produces no effect.
- * `gain` sets the number by which the pointer's later movements are multiplied during a hold; it is 1
- * until a first `gain` arrives. `abort` puts the held target back at its value at the press and ends
+ * `gain` sets the number by which the pointer's later movements along the axis are multiplied during a
+ * hold; it is 1 until a first `gain` arrives. Movement across the axis, which a definition may read for
+ * a purpose of its own, is not multiplied. `abort` puts the held target back at its value at the press and ends
  * the hold.
  */
 export type DisplacementFeed =
@@ -145,8 +146,8 @@ export const displacementGain = <A>(definition: Displacement<A>, state: Displace
  * Runs a displacement instrument against held targets. A press on a target begins the hold, each later
  * input applies the endo the transfer returned, and the release ends the hold.
  * The endo a transfer returns at a press is not applied: a press does not change the value.
- * During a hold, each movement of the pointer is multiplied by the fed gain before the definition
- * receives it, so a gain applies to the movements that follow it and not to earlier ones. Outside a
+ * During a hold, each movement of the pointer along the axis is multiplied by the fed gain before the
+ * definition receives it, so a gain applies to the movements that follow it and not to earlier ones. Outside a
  * hold, the definition receives the pointer unchanged.
  * An abort during a hold sends two grips in one step: an `apply` of the constant function that gives
  * the value at the press, then an `end`. The definition then receives a release.
@@ -183,7 +184,7 @@ export const displacementInstrument = <A>(
           ? p
           : {
               x: pointer.given.x + state.gain * (p.x - pointer.received.x),
-              y: pointer.given.y + state.gain * (p.y - pointer.received.y),
+              y: pointer.given.y + (p.y - pointer.received.y),
             };
       const moved = input.kind === 'move' ? { received: input.p, given: scale(input.p) } : pointer;
       const given: DisplacementInput = input.kind === 'move' && moved !== null ? { kind: 'move', p: moved.given } : input;

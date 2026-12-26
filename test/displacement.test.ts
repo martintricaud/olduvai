@@ -174,6 +174,16 @@ describe('displacementInstrument with a fed gain', () => {
     expect(after.slider.current()).toBe(120);
   });
 
+  it('leaves the movement across the axis unmultiplied', () => {
+    const { inputs, hand, feed } = inHand(displace, 100);
+    feed('slider', move(100), pressAt(100));
+    inputs.push({ kind: 'gain', value: 2 });
+
+    feed('slider', move(110, 7));
+
+    expect(hand.attrs().attrs.p).toEqual({ x: 120, y: 7 });
+  });
+
   it("multiplies the definition's own gain", () => {
     const { inputs, hand } = inHand(displace);
     inputs.push({ kind: 'gain', value: 2 });
