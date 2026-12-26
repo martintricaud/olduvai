@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { clamp, linearChart } from '../src/chart';
-import { clampEndo, compose, displace, displacementGain, displacementGrip, displacementInstrument } from '../src/displacement';
+import {
+  clampEndo,
+  compose,
+  displace,
+  displacementGain,
+  displacementGrip,
+  displacementInstrument,
+  identity,
+} from '../src/displacement';
 import type { Displacement, DisplacementFeed, DisplacementInput, Endo, EndoInstrument } from '../src/displacement';
 import { createMachine } from '../src/machine';
 import { createRouter } from '../src/routing';
@@ -250,5 +258,84 @@ describe('displacementInstrument on abort', () => {
 
     expect(hand.attrs()).toBe(state);
     expect(slider.current()).toBe(200);
+  });
+});
+
+/** The state of `doubler`: whether it holds a target, the last level named `double`, and the target's snap at the press. */
+type DoublerAttrs = {
+  readonly held: boolean;
+  readonly level: { readonly name: string; readonly on: boolean } | null;
+  readonly snap: number | undefined;
+};
+
+/** A definition that reads the level `double`: while it is on during a hold, its endo doubles the target's value. */
+const doubler: Displacement<DoublerAttrs> = {
+  name: 'doubler',
+  label: 'Doubler',
+  instrument: {
+    attrs: { held: false, level: null, snap: undefined },
+    transfer: (input, attrs) => {
+      switch (input.kind) {
+        case 'press':
+          return [{ ...attrs, held: input.target !== null, snap: input.target?.snap }, identity];
+        case 'release':
+          return [{ ...attrs, held: false }, identity];
+        case 'level': {
+          if (input.name !== 'double') return [attrs, identity];
+          const next = { ...attrs, level: { name: input.name, on: input.on } };
+          return [next, attrs.held && input.on ? (v: number) => v * 2 : identity];
+        }
+        case 'move':
+        case 'modifier':
+        case 'frame':
+          return [attrs, identity];
+      }
+    },
+  },
+  gain: () => 1,
+  pick: (_attrs, pointer) => pointer,
+  mapPoints: (attrs) => attrs,
+};
+
+const level = (name: string, on: boolean): DisplacementInput => ({ kind: 'level', name, on });
+
+describe('displacementInstrument with level inputs', () => {
+  it('gives a level fed during a hold to the definition, and sends its endo as an apply to the held target', () => {
+    const { slider, hand, feed } = inHand(doubler);
+    feed('slider', pressOn(200));
+
+    feed('slider', level('double', true));
+
+    expect(hand.attrs().attrs.level).toEqual({ name: 'double', on: true });
+    expect(slider.current()).toBe(400);
+    expect(slider.holder()).toBe('hand');
+  });
+
+  it('gives a level fed outside a hold to the definition, and sends nothing', () => {
+    const { slider, hand, feed } = inHand(doubler);
+
+    feed(null, level('double', true));
+
+    expect(hand.attrs().attrs.level).toEqual({ name: 'double', on: true });
+    expect(slider.current()).toBe(200);
+    expect(slider.holder()).toBeUndefined();
+  });
+
+  it('sends nothing for a level whose name the definition does not read', () => {
+    const { slider, hand, feed } = inHand(doubler);
+    feed('slider', pressOn(200));
+
+    feed('slider', level('other', true));
+
+    expect(hand.attrs().attrs.level).toBeNull();
+    expect(slider.current()).toBe(200);
+  });
+
+  it("leaves the target's snap readable by the definition at a press", () => {
+    const { hand, feed } = inHand(doubler);
+
+    feed('slider', { kind: 'press', target: { chart, value: 200, snap: 45 } });
+
+    expect(hand.attrs().attrs.snap).toBe(45);
   });
 });
