@@ -4,7 +4,7 @@ import { createMachine } from '../src/machine';
 import type { Machine, Stream } from '../src/machine';
 import { or, sum, vector } from '../src/monoid';
 import { fromPointer } from '../src/pointer';
-import { axis, createRouter, port, source } from '../src/routing';
+import { axis, createRouter, levelPort, port, source } from '../src/routing';
 import type { RuleLine } from '../src/routing';
 import { from, map } from '../src/signal';
 import { booleanType, scalarType, signature, vectorType } from '../src/type';
@@ -362,5 +362,29 @@ describe('a pointer button as a level', () => {
 
     // The movement of the event that presses or releases the button precedes the level's change.
     expect(seen).toEqual({ s: [1, 0, 3], h: [2, 0] });
+  });
+});
+
+describe('a rule over level ports', () => {
+  it('moves Shift from level port a to level port b while Alt is down, without a Shift event', () => {
+    const m = createMachine();
+    const router = createRouter(m);
+    const keys = new EventTarget();
+    const keyboard = fromKeyboard(m, keys, ['Shift', 'Alt']);
+    const shift = keyboard.keys.Shift.level;
+    const a = router.open(levelPort('a'));
+    const b = router.open(levelPort('b'));
+    const seen = { a: collected(m, a.stream()), b: collected(m, b.stream()) };
+    a.bind(shift);
+    router.rule({ while: keyboard.keys.Alt.level, source: shift, port: b, insteadOf: a });
+
+    dispatch(keys, 'keydown', { key: 'Shift', repeat: false });
+    expect(seen).toEqual({ a: [true], b: [] });
+
+    dispatch(keys, 'keydown', { key: 'Alt', repeat: false });
+    expect(seen).toEqual({ a: [true, false], b: [true] });
+
+    dispatch(keys, 'keyup', { key: 'Alt' });
+    expect(seen).toEqual({ a: [true, false, true], b: [true, false] });
   });
 });

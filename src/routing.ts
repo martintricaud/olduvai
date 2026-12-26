@@ -1,8 +1,8 @@
-import type { Machine, Stream } from './machine';
-import { sum } from './monoid';
+import type { Channel, Machine, Stream } from './machine';
+import { bag, or, sum } from './monoid';
 import type { Monoid } from './monoid';
 import { from, interleave, map, never, refine, switchTo } from './signal';
-import { compatible, scalarType } from './type';
+import { booleanType, compatible, scalarType, signature } from './type';
 import type { Signature, Type } from './type';
 
 /** A named stream of changes that can be bound to a port. `stream` builds it anew at each binding. */
@@ -46,17 +46,38 @@ export const axis = (m: Machine, vectors: Source<readonly number[]>, i: number):
   };
 };
 
-/** A named input of an action. Several sources bound to it are merged by its merge. */
+/**
+ * A named input of an action. With `join: 'changes'`, the port's stream interleaves the changes of the sources
+ * bound to it, merged by its merge. With `join: 'levels'`, it carries the `or` of the last value of each source
+ * that feeds it.
+ */
 export type Port<T> = {
   readonly name: string;
   readonly type: Type<T>;
   readonly merge: Monoid<T>;
+  readonly join: 'changes' | 'levels';
 };
 
 export const port = <T>(name: string, declared: Signature<T>): Port<T> => ({
   name,
   type: declared.type,
   merge: declared.merge,
+  join: 'changes',
+});
+
+const LEVEL = signature(booleanType, or, [true, false]);
+
+/**
+ * A boolean port that is on while one of the sources that feed it is on. A source that stops feeding it while on
+ * turns it off, and a source that begins to feed it while its `current()` is true turns it on, without waiting
+ * for a value of that source. The port's stream may produce the same value twice in a row: a consumer that needs
+ * changes only compares each value with the previous one.
+ */
+export const levelPort = (name: string): Port<boolean> => ({
+  name,
+  type: LEVEL.type,
+  merge: LEVEL.merge,
+  join: 'levels',
 });
 
 /** One line of the routing table. */
@@ -68,8 +89,11 @@ export type BindVerdict =
   | { readonly ok: false; readonly reason: 'already-bound' }
   | { readonly ok: false; readonly reason: 'closed' };
 
-/** What `bind` reads of a source. Each value is tested against the port's type when it arrives. */
-export type Bindable = Pick<Source<unknown>, 'name' | 'type' | 'stream'>;
+/**
+ * What `bind` reads of a source. Each value is tested against the port's type when it arrives.
+ * A level port also reads `current` when the source begins to feed it.
+ */
+export type Bindable = Pick<Source<unknown>, 'name' | 'type' | 'stream' | 'current'>;
 
 /** A port opened on a router. A rule names a port by this value. */
 export type OpenedPort<T> = {
@@ -119,6 +143,15 @@ type Routing = {
   readonly resume: (source: Bindable) => void;
 };
 
+/** The value a level source last produced, tagged with the source's name. */
+type Tagged = { readonly name: string; readonly on: boolean };
+
+const byName = (a: Tagged, b: Tagged): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
+const tags = bag<Tagged>(byName);
+
+const anyOn = (last: ReadonlyMap<string, boolean>): boolean => [...last.values()].some((on) => on);
+
 const count = (counts: Map<string, number>, name: string, by: number): void => {
   const next = (counts.get(name) ?? 0) + by;
   if (next > 0) counts.set(name, next);
@@ -152,11 +185,46 @@ export const createRouter = (m: Machine, name = 'router') => {
     // The sources that reach the port now, in the order in which they began to.
     let feeding: readonly Bindable[] = [];
     let closed = false;
+    // For a level port: the last value of each source that feeds it, by source name.
+    const last = new Map<string, boolean>();
+    const nudges = opened.join === 'levels' ? m.pushChannel<boolean>(`${name}:port:${opened.name}:join`) : undefined;
 
-    const joined = (): Stream<T> =>
+    const changes = (): Stream<T> =>
       feeding
         .map((each) => refine(m, opened.type.is, each.stream()))
         .reduce((all, xs) => interleave(m, opened.merge, all, xs), never<T>(m));
+
+    // The join of the levels that feed the port. It is pushed on `nudges` when a source arrives or leaves.
+    const levels = (pushed: Channel<boolean>): Stream<T> => {
+      const tagged = feeding
+        .map((each) =>
+          map(m, (on: boolean): readonly Tagged[] => [{ name: each.name, on }], refine(m, booleanType.is, each.stream())),
+        )
+        .reduce((all, xs) => interleave(m, tags, all, xs), never<readonly Tagged[]>(m));
+      // The state is `last` and not a fold's own state, since the stream is built anew at each order.
+      const note = (arrived: readonly Tagged[]): boolean => {
+        // A stream built before a source stopped feeding may still carry its values until the next order.
+        for (const each of arrived) if (feeding.some((one) => one.name === each.name)) last.set(each.name, each.on);
+        return anyOn(last);
+      };
+      const joins = interleave(m, or, map(m, note, tagged), from(m, pushed));
+      return refine(m, opened.type.is, joins);
+    };
+
+    const joined = (): Stream<T> => (nudges === undefined ? changes() : levels(nudges));
+
+    /** Keeps `last` in line with the sources that feed a level port, and pushes the join when that changes it. */
+    const track = (candidate: Bindable, now: boolean): void => {
+      if (nudges === undefined) return;
+      const before = anyOn(last);
+      if (now) {
+        // A source without `current` counts as off until it produces a value.
+        const value = candidate.current?.();
+        last.set(candidate.name, booleanType.is(value) && value);
+      } else last.delete(candidate.name);
+      const after = anyOn(last);
+      if (after !== before) nudges.push(after);
+    };
 
     // A rule that adds a source outranks a rule that suspends it: a source a rule routes here feeds the port.
     const feeds = (source: string): boolean =>
@@ -170,6 +238,7 @@ export const createRouter = (m: Machine, name = 'router') => {
       const at = (each: Binding): boolean => each.source === line.source && each.port === line.port;
       feeding = now ? [...feeding, candidate] : feeding.filter((each) => each.name !== candidate.name);
       orders.push(joined);
+      track(candidate, now);
       publish(now ? [...lines, line] : lines.filter((each) => !at(each)));
     };
 
@@ -204,10 +273,12 @@ export const createRouter = (m: Machine, name = 'router') => {
         adds.clear();
         suspensions.clear();
         feeding = [];
+        last.clear();
         publish(lines.filter((each) => each.port !== opened.name));
         // A stream already built from this port follows the sources it had: one last order silences it.
         orders.push(() => never<T>(m));
         orders.close();
+        nudges?.close();
       },
     };
 

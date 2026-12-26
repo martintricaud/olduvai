@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createMachine } from '../src/machine';
 import type { Machine, Stream } from '../src/machine';
-import { max, record, sum, vector } from '../src/monoid';
-import { axis, createRouter, port, source } from '../src/routing';
+import { max, or, record, sum, vector } from '../src/monoid';
+import { axis, createRouter, levelPort, port, source } from '../src/routing';
 import type { Binding } from '../src/routing';
 import { from, scan } from '../src/signal';
-import { recordType, scalarType, signature, vectorType } from '../src/type';
+import { booleanType, recordType, scalarType, signature, vectorType } from '../src/type';
 
 const collected = <A>(m: Machine, stream: Stream<A>): A[] => {
   const seen: A[] = [];
@@ -14,6 +14,7 @@ const collected = <A>(m: Machine, stream: Stream<A>): A[] => {
 };
 
 const AMOUNT = signature(scalarType, sum, [1, -2]);
+const LEVEL = signature(booleanType, or, [true, false]);
 const MOVEMENT = signature(vectorType(2), vector(2), [
   [1, 0],
   [-2, 3],
@@ -298,5 +299,82 @@ describe('two changes to the table in one step', () => {
       { source: 'knob', port: 'speed' },
       { source: 'wheel', port: 'gain' },
     ]);
+  });
+});
+
+/** A machine with a router, a level port named "snap" and two levels over push channels, Q and Shift. */
+const levels = () => {
+  const m = createMachine();
+  const router = createRouter(m);
+  const q = m.pushChannel<boolean>('q');
+  const shift = m.pushChannel<boolean>('shift');
+  const snap = router.open(levelPort('snap'));
+  return {
+    m,
+    router,
+    q,
+    shift,
+    snap,
+    qLevel: source('q', LEVEL, () => from(m, q)),
+    shiftLevel: source('shift', LEVEL, () => from(m, shift)),
+    seen: collected(m, snap.stream()),
+  };
+};
+
+describe('level ports', () => {
+  it('is on while either of two levels is on, and off once both are off', () => {
+    const { q, shift, snap, qLevel, shiftLevel, seen } = levels();
+    snap.bind(qLevel);
+    snap.bind(shiftLevel);
+
+    q.push(true);
+    expect(seen.at(-1)).toBe(true);
+
+    shift.push(true);
+    q.push(false);
+    expect(seen.at(-1)).toBe(true);
+
+    shift.push(false);
+    expect(seen.at(-1)).toBe(false);
+  });
+
+  it('turns off in the step after a source that is on is unbound, without a value of that source', () => {
+    const { q, snap, qLevel, seen } = levels();
+    const verdict = snap.bind(qLevel);
+    q.push(true);
+
+    if (verdict.ok) verdict.unbind();
+
+    expect(seen).toEqual([true, false]);
+  });
+
+  it('turns on at once when a source whose current is true is bound, and not for a source without current', () => {
+    const { m, q, snap, qLevel, seen } = levels();
+    q.push(true);
+    snap.bind(qLevel);
+
+    expect(qLevel.current).toBeUndefined();
+    expect(seen).toEqual([]);
+
+    const held = m.pushChannel<boolean>('held');
+    snap.bind(source('held', LEVEL, () => from(m, held), () => true));
+
+    expect(seen).toEqual([true]);
+  });
+
+  it('refuses a scalar source, and lists a level source bound to it like any binding', () => {
+    const { m, router, snap, qLevel } = levels();
+    const wheel = m.pushChannel<number>('wheel');
+
+    expect(snap.bind(source('wheel', AMOUNT, () => from(m, wheel)))).toEqual({
+      ok: false,
+      reason: 'type-mismatch',
+      at: '$',
+      why: 'scalar where boolean is expected',
+    });
+
+    snap.bind(qLevel);
+
+    expect(router.bindings()).toEqual([{ source: 'q', port: 'snap' }]);
   });
 });
