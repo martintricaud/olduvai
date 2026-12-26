@@ -1,6 +1,6 @@
 {
   "name": "olduvai",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A library for instrumental interaction: typed streams with declared merges, input routing, instruments, substrates, constraints and targeting",
   "license": "MIT",
   "author": "Martin Tricaud",
