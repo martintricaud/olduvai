@@ -121,6 +121,7 @@ describe('fromPointer', () => {
     const pointer = fromPointer(m, target);
     const left = collected(m, pointer.left.stream());
     const right = collected(m, pointer.right.stream());
+    const buttons = collected(m, pointer.buttons.stream());
 
     dispatch(target, 'pointerdown', { button: 0, buttons: 1 });
     dispatch(target, 'pointermove', { movementX: 0, movementY: 0, button: 2, buttons: 3 });
@@ -129,6 +130,8 @@ describe('fromPointer', () => {
 
     expect(left).toEqual([true, false]);
     expect(right).toEqual([true, false]);
+    expect(buttons).toEqual([true, false]);
+    expect(pointer.buttons.current?.()).toBe(false);
   });
 
   it('binds to the ports of matching shape, and is refused by the others', () => {

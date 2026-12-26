@@ -94,7 +94,13 @@ export const fromPointer = (m: Machine, target: EventTarget, name = 'pointer') =
     ],
     ['wheel', (event) => wheel.push(numericField(event, 'deltaY'))],
     // A button released while the window has no focus sends no pointerup: losing focus releases every button.
-    ['blur', () => follow(0)],
+    [
+      'blur',
+      () => {
+        follow(0);
+        if (anyDown) press(0);
+      },
+    ],
   ];
   for (const [type, listener] of listeners) target.addEventListener(type, listener);
 
