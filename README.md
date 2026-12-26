@@ -239,6 +239,51 @@ Two more kinds of input modulate and cancel a drag:
 
 `displacementOnPlane(definition)` runs the same instruments against the elements of a container whose elements have a position, such as the vertices of a drawing or the panels of an interface. A position has one number per screen axis. The instrument runs once per axis, with no change to its transfer function: each run receives the pointer with its own axis first and the element's number along that axis. The two functions the runs return make one function on the position, which the container receives as a `move` command. An element that moves along one axis only gives the other run no target. The container is held from the press to the release. `marksOfDisplacement` gives the mark of the element held, or of the element under the pointer.
 
+### Several values moved through ports
+
+`displacementInstrument` reads one stream of pointer positions, so a router has nothing to rebind inside it once a drag has begun. `displaceValues(names, domains)` is an instrument whose degrees of freedom are ports instead: it holds a group of named numbers, and it has one movement port per number. Which source feeds which port is the router's business, so a rule can change it during a drag without interrupting the hold.
+
+- `openValuePorts(router, instrument, names)` opens one port per name, named `${instrument}:${name}`, where `instrument` is the name the instrument is picked up under. Each port carries a scalar movement in pixels, merged by `sum`. It returns the ports under `ports`, indexed by name, and `close`, which closes them at the drop. The instrument itself does not open them: it stays a state and a pure step, which tests and `lifecycleViolations` run without a machine or a router.
+- `inputsOf(machine, ports, controls)` builds the instrument's input stream: the stream of each port, tagged with its name, interleaved with a stream of controls. A `press` names the group target to hold and carries the group's values at the press; a `release` ends the hold; an `abort` cancels it. Several ports can receive a movement in one step, since one pointer event moves both axes, so the input of a step is a list of these inputs. The list is ordered: the press first, then the movements by name, then the release, then the abort.
+- During a hold, the pixels received on the port of `k` become a change of `k` through the chart of `domains[k]`. The change is relative: it moves `k` from its current value. A number whose port stops receiving movement therefore stays where it is, while the others continue from where they are.
+- Each step sends at most one list of grips, of type `valuesGrip(names)`: `begin` at a press, one `apply` whose `Changes` command has a function for each number that moved in the step, and `end` at a release. On an abort during a hold, it sends an `apply` of the constant functions that give the values at the press, then an `end`. A press during a hold is ignored, and so are movements outside a hold and movements of 0 pixels.
+- `marksOfValues(state)` gives what a representation draws: the group held, and the numbers the last step moved. Which sources are bound to which ports is in the router's table, `router.bindings()`.
+
+The target is a group of a constrained substrate (see Constraints), whose command type `changesType(ids)` matches `valuesGrip(names)` when the group and the instrument name the same numbers. A colour swatch that moves saturation and value, and hue while Shift is down, is a table of two bindings and one rule:
+
+```ts
+import { axis, constrainedSubstrate, createMachine, createRouter, displaceValues, fromKeyboard, fromPointer,
+  from, inputsOf, interval, cyclicReals, openValuePorts, pickUp, Range, valuesGrip } from 'olduvai';
+import type { ValuesControl } from 'olduvai';
+
+declare const swatch: HTMLElement; // the element the user drags on
+
+const m = createMachine();
+const router = createRouter(m);
+const names = ['h', 's', 'v'] as const;
+const colour = constrainedSubstrate(m, router, 'colour', { h: 120, s: 0.5, v: 0.5 }, {
+  allowed: { h: new Range(0, 360), s: new Range(0, 1), v: new Range(0, 1) },
+  rules: [],
+  groups: { hsv: names },
+});
+const pointer = fromPointer(m, swatch);
+const keyboard = fromKeyboard(m, swatch, ['Shift']);
+const x = axis(m, pointer.movement, 0);
+const y = axis(m, pointer.movement, 1);
+
+const { ports, close } = openValuePorts(router, 'pad', names);
+ports.s.bind(x); // x → s
+ports.v.bind(y); // y → v
+router.rule({ while: keyboard.keys.Shift.level, source: x, port: ports.h, insteadOf: ports.s }); // while Shift: x → h insteadOf s
+
+const controls = m.pushChannel<ValuesControl>('pad:controls');
+const pad = pickUp(m, 'pad', displaceValues(names, { h: cyclicReals(360), s: interval(0, 1), v: interval(0, 1) }),
+  valuesGrip(names), inputsOf(m, ports, from(m, controls)), Object.values(colour.targets));
+controls.push({ kind: 'press', to: 'colour.hsv', values: colour.current() });
+```
+
+The hold is on the group from the press to the release. When Shift goes down during the drag, the rule moves x from the port of `s` to the port of `h`, and the next pixels change the hue; `s` stays at its last value. A rule without `insteadOf` makes x feed both ports, so one axis moves two numbers at once. The instrument applies only the chart of each domain, as every displacement instrument does; the target is responsible for `into`. The constrained substrate keeps each value in its allowed set and does not apply `into`. No allowed set of this version continues from 0 past its upper end, so on a constrained substrate a hue stops at 0 and at 360 instead of turning.
+
 ### Domains
 
 A numeric target declares a `Domain`: the set of numbers its value belongs to, and how a drag moves through that set. A domain has a name, a function `into` that gives the member that stands for any number, and a chart that says how far a value moves per pixel of drag. A displacement instrument reads the chart and computes a number; the target applies `into` to that number, because the instrument does not know the set.

@@ -19,3 +19,4 @@ export * from './displacement';
 export * from './selection';
 export * from './type-instrument';
 export * from './host';
+export * from './values';
