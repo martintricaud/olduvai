@@ -82,6 +82,21 @@ describe('fromPointer', () => {
     expect(pointer.right.merge).toBe(or);
   });
 
+  it('gives as current of right and of buttons whether they are down, following button 2', () => {
+    const m = createMachine();
+    const target = new EventTarget();
+    const pointer = fromPointer(m, target);
+    const right = (): boolean | undefined => pointer.right.current?.();
+    const buttons = (): boolean | undefined => pointer.buttons.current?.();
+
+    expect([right(), buttons()]).toEqual([false, false]);
+    dispatch(target, 'pointerdown', { button: 2, buttons: 2 });
+    expect([right(), buttons()]).toEqual([true, true]);
+    expect(pointer.left.current?.()).toBe(false);
+    dispatch(target, 'pointerup', { button: 2, buttons: 0 });
+    expect([right(), buttons()]).toEqual([false, false]);
+  });
+
   it('follows a second button pressed and released during a drag, which arrives as a pointermove', () => {
     const m = createMachine();
     const target = new EventTarget();

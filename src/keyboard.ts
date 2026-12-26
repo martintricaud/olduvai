@@ -26,13 +26,16 @@ export type KeySources = {
 /**
  * The sources the keys of `keys` give, fed by the Keyboard Events of `target`.
  * A key is named as `KeyboardEvent.key` reports it ('Shift', 'q', 'ArrowUp'); other keys are ignored.
- * The level is true on keydown and false on keyup; `presses` counts 1 per keydown that is not a repeat.
+ * The level is true on keydown and false on keyup, and its `current` is the last value it produced;
+ * `presses` counts 1 per keydown that is not a repeat.
  */
 export const fromKeyboard = <K extends string>(m: Machine, target: EventTarget, keys: readonly K[], name = 'keyboard') => {
   const channels = keys.map((key) => ({
     key,
     level: m.pushChannel<boolean>(`${name}:${key}`),
     presses: m.pushChannel<number>(`${name}:${key}:presses`),
+    // The last value pushed on `level`, which the level source gives as `current`.
+    down: false,
   }));
   const named = (event: Event) => channels.find((each) => each.key === stringField(event, 'key'));
 
@@ -42,27 +45,41 @@ export const fromKeyboard = <K extends string>(m: Machine, target: EventTarget, 
       (event) => {
         const pressed = named(event);
         if (pressed === undefined) return;
+        pressed.down = true;
         pressed.level.push(true);
         if (!booleanField(event, 'repeat')) pressed.presses.push(1);
       },
     ],
-    ['keyup', (event) => named(event)?.level.push(false)],
+    [
+      'keyup',
+      (event) => {
+        const released = named(event);
+        if (released === undefined) return;
+        released.down = false;
+        released.level.push(false);
+      },
+    ],
     // A key released while the window has no focus sends no keyup: losing focus releases every key.
     [
       'blur',
       () => {
-        for (const each of channels) each.level.push(false);
+        for (const each of channels) {
+          each.down = false;
+          each.level.push(false);
+        }
       },
     ],
   ];
   for (const [type, listener] of listeners) target.addEventListener(type, listener);
 
   const sources: Partial<Record<K, KeySources>> = {};
-  for (const { key, level, presses } of channels)
+  for (const each of channels) {
+    const { key, level, presses } = each;
     sources[key] = {
-      level: source(level.name, LEVEL, () => from(m, level)),
+      level: source(level.name, LEVEL, () => from(m, level), () => each.down),
       presses: source(presses.name, PRESSES, () => from(m, presses)),
     };
+  }
 
   return {
     // Every key of `keys` is assigned above, which TypeScript cannot see: the one assertion of this module.

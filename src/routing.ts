@@ -11,13 +11,22 @@ export type Source<T> = {
   readonly type: Type<T>;
   readonly merge: Monoid<T>;
   readonly stream: () => Stream<T>;
+  /** The last value the source produced, for a source that has a state, such as a key's level. */
+  readonly current?: () => T;
 };
 
-export const source = <T>(name: string, declared: Signature<T>, stream: () => Stream<T>): Source<T> => ({
+/** A source; `current` is set only when it is given. */
+export const source = <T>(
+  name: string,
+  declared: Signature<T>,
+  stream: () => Stream<T>,
+  current?: () => T,
+): Source<T> => ({
   name,
   type: declared.type,
   merge: declared.merge,
   stream,
+  ...(current === undefined ? {} : { current }),
 });
 
 /**
@@ -74,7 +83,7 @@ export type OpenedPort<T> = {
 };
 
 /** What a rule reads of a level: a boolean source, on while it last produced true. */
-export type Level = Pick<Source<boolean>, 'name' | 'type' | 'stream'>;
+export type Level = Pick<Source<boolean>, 'name' | 'type' | 'stream' | 'current'>;
 
 /**
  * While `while` is on, `source` feeds `port`, and if `insteadOf` is given, no longer feeds `insteadOf`.
@@ -252,8 +261,9 @@ export const createRouter = (m: Machine, name = 'router') => {
     if (known !== undefined) return known;
     const holding = new Set<Held>();
     const created: Watched = {
-      // A level the engine did not watch before is taken as off until it produces a value.
-      on: false,
+      // A level the engine did not watch before starts in its current state.
+      // A level without `current` is taken as off until it produces a value.
+      on: level.current?.() ?? false,
       holding,
       dispose: m.output(level.stream(), (value) => {
         if (value === created.on) return;

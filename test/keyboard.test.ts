@@ -31,6 +31,22 @@ describe('fromKeyboard', () => {
     expect(level).toEqual([true, false]);
   });
 
+  it('gives as current the last value of the level: false before any event, then after keydown, keyup and blur', () => {
+    const m = createMachine();
+    const target = new EventTarget();
+    const keyboard = fromKeyboard(m, target, ['Shift']);
+    const current = (): boolean | undefined => keyboard.keys.Shift.level.current?.();
+
+    expect(current()).toBe(false);
+    dispatch(target, 'keydown', { key: 'Shift', repeat: false });
+    expect(current()).toBe(true);
+    dispatch(target, 'keyup', { key: 'Shift' });
+    expect(current()).toBe(false);
+    dispatch(target, 'keydown', { key: 'Shift', repeat: false });
+    dispatch(target, 'blur', {});
+    expect(current()).toBe(false);
+  });
+
   it('counts one press per keydown that is not a repeat', () => {
     const m = createMachine();
     const target = new EventTarget();

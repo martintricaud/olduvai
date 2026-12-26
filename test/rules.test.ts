@@ -204,14 +204,32 @@ describe('declaring a rule', () => {
     expect(router.rules()).toEqual([]);
   });
 
-  it('takes a level that no rule watched before as off until it produces a value', () => {
+  it('applies at once when declared while its key is already down, since the keyboard level has current', () => {
     const { router, x, s, h, shift, press, move, seen } = setup();
     press('Shift');
 
     router.rule({ while: shift, source: x, port: h, insteadOf: s });
     move(1);
 
+    expect(seen).toEqual({ s: [], h: [1], a: [] });
+  });
+
+  it('takes a level without current as off until it produces a value', () => {
+    const { m, router, x, s, h, move, seen } = setup();
+    const held = m.pushChannel<boolean>('held');
+    const level = source('held', LEVEL, () => from(m, held));
+    held.push(true);
+
+    router.rule({ while: level, source: x, port: h, insteadOf: s });
+    move(1);
+
+    expect(level.current).toBeUndefined();
     expect(seen).toEqual({ s: [1], h: [], a: [] });
+
+    held.push(true);
+    move(2);
+
+    expect(seen).toEqual({ s: [1], h: [2], a: [] });
   });
 
   it('applies at once when its level is watched by another rule and is on', () => {

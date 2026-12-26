@@ -36,6 +36,7 @@ const BUTTON_BITS = { left: 1, right: 2, middle: 4 } as const;
  * The sources a pointer or a pen gives, fed by the Pointer Events of `target`.
  * They carry changes: a movement, not a position, since two positions have no commutative merge.
  * `left`, `middle` and `right` are the levels of each button, and `buttons` whether any button is down.
+ * Each of these four levels gives as `current` the last value it produced.
  */
 export const fromPointer = (m: Machine, target: EventTarget, name = 'pointer') => {
   const movement = m.pushChannel<readonly number[]>(`${name}:movement`);
@@ -48,6 +49,13 @@ export const fromPointer = (m: Machine, target: EventTarget, name = 'pointer') =
     channel: m.pushChannel<boolean>(`${name}:${button}`),
     down: false,
   }));
+
+  // The last value pushed on `buttons`, which the `buttons` source gives as `current`.
+  let anyDown = false;
+  const press = (pressed: number): void => {
+    anyDown = pressed !== 0;
+    buttons.push(anyDown);
+  };
 
   // A second button pressed while another is down sends a pointermove, not a pointerdown:
   // each level follows its bit of `buttons` on every event that carries it, and produces only its changes.
@@ -73,14 +81,14 @@ export const fromPointer = (m: Machine, target: EventTarget, name = 'pointer') =
     [
       'pointerdown',
       (event) => {
-        buttons.push(numericField(event, 'buttons') !== 0);
+        press(numericField(event, 'buttons'));
         follow(numericField(event, 'buttons'));
       },
     ],
     [
       'pointerup',
       (event) => {
-        buttons.push(numericField(event, 'buttons') !== 0);
+        press(numericField(event, 'buttons'));
         follow(numericField(event, 'buttons'));
       },
     ],
@@ -90,13 +98,15 @@ export const fromPointer = (m: Machine, target: EventTarget, name = 'pointer') =
   ];
   for (const [type, listener] of listeners) target.addEventListener(type, listener);
 
-  const [left, middle, right] = levels.map(({ channel }) => source(channel.name, PRESSED, () => from(m, channel)));
+  const [left, middle, right] = levels.map((level) =>
+    source(level.channel.name, PRESSED, () => from(m, level.channel), () => level.down),
+  );
 
   return {
     movement: source(movement.name, MOVEMENT, () => from(m, movement)),
     pressure: source(pressure.name, LEVEL, () => from(m, pressure)),
     tilt: source(tilt.name, TILT, () => from(m, tilt)),
-    buttons: source(buttons.name, PRESSED, () => from(m, buttons)),
+    buttons: source(buttons.name, PRESSED, () => from(m, buttons), () => anyDown),
     wheel: source(wheel.name, SCROLL, () => from(m, wheel)),
     left,
     middle,
