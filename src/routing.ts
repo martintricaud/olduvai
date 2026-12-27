@@ -2,7 +2,7 @@ import type { Channel, Machine, Stream } from './machine';
 import { bag, equalValues, or, sum } from './monoid';
 import type { Monoid } from './monoid';
 import { from, interleave, map, never, refine, switchTo } from './signal';
-import { booleanType, compatible, scalarType } from './type';
+import { booleanType, compatible, scalarType, signature } from './type';
 import type { Signature, Type } from './type';
 
 /** A named stream of changes that can be bound to a port. `stream` builds it anew at each binding. */
@@ -72,15 +72,15 @@ export const port = <T>(name: string, declared: Signature<T>): Port<T> => ({
  * `current` counts as `join.empty` until it produces a value. The port's stream may produce the same value twice
  * in a row: a consumer that needs changes only compares each value with the previous one.
  */
-export const statePort = <T>(name: string, type: Type<T>, join: Monoid<T>): Port<T> => ({
+export const statePort = <T>(name: string, declared: Signature<T>): Port<T> => ({
   name,
-  type,
-  merge: join,
+  type: declared.type,
+  merge: declared.merge,
   join: 'states',
 });
 
 /** The state port of booleans under `or`: on while one of the sources that feed it is on. */
-export const levelPort = (name: string): Port<boolean> => statePort(name, booleanType, or);
+export const levelPort = (name: string): Port<boolean> => statePort(name, signature(booleanType, or, [true, false]));
 
 /** One line of the routing table. */
 export type Binding = { readonly source: string; readonly port: string };

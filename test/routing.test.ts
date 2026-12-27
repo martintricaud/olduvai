@@ -385,7 +385,7 @@ const grids = () => {
   const router = createRouter(m);
   const dial = m.pushChannel<number>('dial');
   const field = m.pushChannel<number>('field');
-  const grid = router.open(statePort('grid', scalarType, min));
+  const grid = router.open(statePort('grid', signature(scalarType, min, [0, 5, Infinity])));
   return {
     m,
     router,
