@@ -1,0 +1,142 @@
+# Formal statement of olduvai
+
+## Purpose and status
+
+This document states in mathematical terms what a stream, a substrate, an instrument and a routing are in olduvai. Its formal paragraphs name no function or type of the code. A reader can therefore check them against the literature without reading TypeScript. Each formal section is followed by a paragraph that begins with "In the library". That paragraph names the functions and source files that realize the section, and it says which laws the library checks on samples only.
+
+The document uses the README's words for the library's things: stream, change, merge, channel, step, substrate, state, command, grip, hold, holder, instrument, transfer function, effect, source, port, level, binding, routing table and rule. It uses the literature's words for the mathematics: monoid, action, fold, Mealy machine, relation and structural subtype.
+
+Every formal statement is followed by a sentence of the form "Status: realized.", "Status: checked on samples." or "Status: open.". The three words have the following meaning:
+
+- In this document, a statement is realized when the library implements it as stated, by its construction or by a type check it runs, for every value.
+- In this document, a statement is checked on samples when the library tests it, at the moment a value is declared, on samples that the programmer supplies, and throws when a sample breaks it. Such a check shows nothing about values that are not among the samples.
+- In this document, a statement is open when the library neither implements it nor checks it.
+
+A definition, written in the form "in this document, X names ...", records a choice of words and carries no status.
+
+The intended semantics of the library is a denotational semantics in which a behaviour is a sheaf over intervals of time. Its sources are Schultz and Spivak's temporal type theory (*Temporal Type Theory: A Topos-Theoretic Approach to Systems and Behavior*, 2019), Goguen's sheaf semantics of concurrent interacting objects (1992), and the sheaf-theoretic event systems of Zardini, Spivak, Censi and Frazzoli (2020). In that semantics a sheaf assigns data to the open sets of a site built on the interval domain, with restriction maps and a gluing condition. This document does not state that semantics, and nothing in the library realizes it. The statements below describe the discrete machine that the library runs.
+
+In this document, "the white paper" names Martin Tricaud's working paper on instrumental interaction, cited by section number, for example "white paper §9.1". Where a direction is open, this document cites the section of the white paper that develops it and restates from it only what the library realizes.
+
+## Streams and merges
+
+In this document, a signature names a pair of a type and a commutative monoid on its values, written $(T, ·, e)$. The operation $·$ is associative and commutative, and $e$ is neutral for it. The README calls $·$ the merge.
+
+In this document, a stream of signature $(T, ·, e)$ names a sequence of changes $x_1, x_2, …$ in $T$, each produced in one step of the machine. A stream may produce no change in a step.
+
+The accumulated value of a stream after its first $n$ changes is the fold
+
+$$x_1 · x_2 · ⋯ · x_n$$
+
+which is $e$ when $n = 0$. Because $·$ is associative and commutative, every permutation of the same $n$ changes gives the same accumulated value. Associativity alone does not give this: "keep the last change" is associative and not commutative. Status: the fold is realized; associativity, commutativity and neutrality of $·$ are checked on samples.
+
+The machine has no global clock. An input arrives on a channel, and one step of the machine handles one input on one channel. Two inputs on different channels are therefore never handled in the same step, and the machine handles them in their order of arrival. The commutativity of the merge is what makes that order irrelevant to the accumulated value. Two streams computed from the same channel can both produce a change in one step, and a stream that interleaves them then produces the merge of the two changes. Status: realized.
+
+The machine follows the reactive semantics of Async RaTT (Bahr and Møgelberg, "Asynchronous Modal FRP", ICFP 2023), with three departures. First, a signal of the calculus has a value at every tick of its clock, and a stream here may have none in a step. Second, the calculus lets two streams be interleaved with any merge function, and the library requires a commutative monoid. Third, the operation that switches from one stream to another receives functions that build streams, not streams, because a stream built in an earlier step may already have been deleted. Status: realized.
+
+The calculus proves causality, productivity and the absence of implicit space leaks for every program that passes its type checker. TypeScript cannot check those typing rules. Status: open. The machine refuses two violations when the program runs, by throwing: running a delayed computation that was deleted, and running one whose clock has not ticked. Status: realized.
+
+In the library, merges are monoids in `src/monoid.ts`, where `declared` and `violations` test the three laws on samples and the provided monoids are `sum`, `max`, `min`, `or`, `union()`, `vector(n)` and `record(fields)`. A signature is `Signature<T>` in `src/type.ts`, and `signature(type, merge, samples)` tests the monoid laws and the type of the samples and of their merges. The machine is `createMachine` in `src/machine.ts`, whose header comment (lines 1 to 8) states the one-input-per-step rule. The fold is `scan` and the interleaving is `interleave` in `src/signal.ts`; `interleave` combines two changes of one step with the monoid's `concat`. The README's sections "Merges", "The machine" and "Departures from the calculus" describe the same facts in the library's terms.
+
+## Substrates
+
+In this document, a substrate names a triple $(S, Δ, act)$ in which $S$ is a set of states, $(Δ, ·, e)$ is a monoid of changes, and $act : S × Δ → S$ is a right action of $Δ$ on $S$. An action satisfies two laws, for every $s ∈ S$ and every $a, b ∈ Δ$:
+
+$$act(s, e) = s$$
+
+$$act(act(s, a), b) = act(s, a · b)$$
+
+The first law says that the neutral change changes nothing. The second law says that applying $a$ and then $b$ gives the same state as applying their merge. White paper §9.1 states this triple; this document takes from §9.1 only the triple and its two laws.
+
+The state of a substrate that starts in $s_0$ and receives the changes $d_1, …, d_n$ is the fold of $act$ over those changes. By the second law, that fold equals $act(s_0, d_1 · ⋯ · d_n)$. White paper §5.2 calls this fold the substrate's persistence, and calls the stream of its successive states its observability. Status: the fold and the stream of states are realized; the equality with the merged change holds when the action laws hold, whose status depends on the kind of substrate below.
+
+### Merged substrates
+
+In this document, a merged substrate names a substrate whose monoid of changes $Δ$ is commutative.
+
+For a merged substrate, the state does not depend on the order in which the changes arrive: for every permutation $σ$ of $1, …, n$, $act(s_0, d_{σ(1)} · ⋯ · d_{σ(n)}) = act(s_0, d_1 · ⋯ · d_n)$. This needs both the commutativity of $Δ$ and the second action law. A commutative merge with a fold that is not an action does not give it: on the interval $[0, 10]$, with changes added and the result clamped, the change $+5$ followed by $−5$ takes the state 9 to 5, and their merge $0$ leaves it at 9. Status: checked on samples, for the monoid laws of $Δ$ and for the two action laws.
+
+A bound on the state of a merged substrate therefore cannot be part of its action. It must be stated on the state, outside the action, as white paper §9.1 and §10.2 also conclude. Status: checked on samples, since the library refuses a fold that breaks an action law on the samples.
+
+### Held substrates
+
+Let $C$ be a set of commands and $act : S × C → S$ any function. That function extends to a right action on $S$ of the free monoid $C^{*}$, whose elements are the finite sequences of commands, whose operation is concatenation, and whose neutral element is the empty sequence: a sequence acts by applying its commands one after another. The commands are often functions from $S$ to $S$, and $act$ applies the function and may then clamp the result. The monoid $C^{*}$ is not commutative, so the resulting state depends on the order in which commands are obeyed. Status: realized.
+
+In this document, a grip names one of the four messages that an instrument sends to a held substrate, as the README's Holding section names them: begin, apply $c$, end, and once $c$, for a command $c ∈ C$. A signed grip names a pair $(n, g)$ of an instrument's name $n ∈ N$ and a grip $g$.
+
+In this document, the hold names a Mealy machine whose state is the holder $h ∈ N + 1$, where the element of $1$ means that nobody holds. Its input is a signed grip, and its output is the command it obeys or nothing, an element of $C + 1$. The following table gives its transition for a signed grip from $n$. Status: realized.
+
+| Grip from $n$ | Holder afterwards | Command obeyed |
+|---|---|---|
+| begin | $n$ if nobody held; the same holder otherwise | nothing |
+| end | nobody if $n$ held; the same holder otherwise | nothing |
+| apply $c$ | the same holder | $c$ if $n$ holds; nothing otherwise |
+| once $c$ | the same holder | $c$ if nobody holds or $n$ holds; nothing otherwise |
+
+An instrument whose begin was refused therefore does not take over when the holder ends. When an instrument is unbound from a held substrate, the hold receives an end signed by that instrument, so an instrument that is dropped does not keep the hold. Status: realized.
+
+In this document, a held substrate names the series composition of the hold with the fold of $act$ over the commands the hold obeys. Its state is a pair $(s, h) ∈ S × (N + 1)$.
+
+Between the step in which the hold takes $n$'s begin and the step in which it takes $n$'s end, the hold obeys the commands of $n$ only, in the order $n$ sent them. If $s_b$ is the state when the hold began and $c_1, …, c_k$ are the commands of $n$ obeyed during the hold, the state when it ends is $act(s_b, c_1 ⋯ c_k)$. That sequence has one order, the order in which one instrument sent it. The one-at-a-time rule is therefore what gives a non-commutative monoid of commands a defined result. Status: realized.
+
+The rule does not cover once commands sent by several instruments while nobody holds. Those commands are obeyed in their order of arrival, so their result depends on that order. Status: realized.
+
+The signed grips that several instruments send in one step arrive as one finite bag. The merge of two bags is commutative because it orders the grips by the instrument's name, and it keeps the order of the grips of one instrument. The hold then takes the grips of one step in the order of the instruments' names. Status: the commutativity of the merge of bags is checked on samples; the order of handling is realized.
+
+### Constrained substrates
+
+In this document, a constrained substrate names a substrate whose state is several values related by rules, in which each value, and each declared group of values, is a held substrate with its own hold, and whose fold settles the rules. Several instruments can then hold different values at once. These rules relate values; they are not the routing rules of the next sections. The README's Constraints section, and its Settling section in particular, describes how the rules are settled, and this document does not restate it. Status: realized.
+
+In the library, `actionViolations` in `src/substrate.ts` (lines 20 to 36) tests the two action laws on samples. `mergedSubstrate` (lines 50 to 77) calls it and throws when a law fails, and its signature's monoid laws were checked on samples by `signature` in `src/type.ts`. The grips are the type `Grip<C>` (lines 83 to 87). The hold's transition is `admit` (lines 130 to 144). `heldPort` (lines 151 to 200) carries bags of signed grips merged by `bag` from `src/monoid.ts`, tested on the two samples of `SAMPLE_BAGS`, and pushes an `end` signed by an instrument when it is unbound. `heldSubstrate` (from line 208) folds `act` over the commands `admit` obeys, and `heldPerformer` follows the same protocol for a state owned outside the machine. `constrainedSubstrate` in `src/constrained.ts` builds each value and each group on `heldPort` and `admit`. The README's sections "The action law, and where a constraint goes", "Holding" and "Constraints" describe the same facts.
+
+## Instruments
+
+In this document, an instrument names a tuple $(A, I, E, a_0, τ)$ in which $A$ is a set of states, $I$ is a set of inputs, $E$ is a set of effects, $a_0 ∈ A$ is the initial state, and
+
+$$τ : I × A → A × (E + 1)$$
+
+is the transfer function. For an input $i$ and a state $a$, $τ(i, a)$ gives the next state and either one effect or nothing. Such a tuple is a Mealy machine whose output is partial: its output set is $E + 1$, where the element of $1$ means that the input produced no effect. Status: realized.
+
+The transfer function must be pure: its result depends on $i$ and $a$ only, and it changes nothing. Whoever runs the instrument delivers its effect. Status: open, since TypeScript cannot check purity and the library requires it without checking it.
+
+For inputs $i_1, i_2, …$, the run of an instrument gives the states $a_k$ and the outputs $o_k$ defined by $(a_k, o_k) = τ(i_k, a_{k−1})$. The run yields two streams from that one computation: the stream of states, which is what a representation of the instrument draws, and the stream of effects, which holds the outputs $o_k$ that are effects. A step in which no input arrives produces nothing. Status: realized.
+
+White paper §5.4 decomposes an instrument into a stateless transfer function and a stateful component. In this document's terms, $τ$ is the stateless component, since it holds no state of its own. The stateful component is the feedback of the run, which passes each state $a_k$ back to $τ$ with the next input. White paper §5.4 writes $I$ for the instrument's state and $A$ for its input, which is the reverse of the letters used here. This document does not state the temporal contract of §5.4. Status: realized.
+
+An instrument's effects reach a substrate only through a binding (see Routing), and a binding requires the type of the effects to be a structural subtype of the type that the substrate's port accepts. For a merged substrate, an effect is a change in its monoid $Δ$. For a held substrate, an effect is a grip on its commands, or a finite list of grips that the hold takes in list order. When an instrument is picked up with several targets, each effect is a pair of a target's name and an effect for it, and only the named target receives it. Status: realized.
+
+In the library, the type `Instrument<I, A, E>` in `src/instrument.ts` (lines 10 to 13) has the fields `initial` and `transfer`, and `transfer(input, attrs)` returns the next state and an `Occurrence<E>`, which is present or absent. `mealy` and `run` in the same file compute the run, and `run` returns the two streams. `pickUp` in `src/substrate.ts` (from line 293) runs an instrument once and binds its effects, addressed by `Addressed<E>`, to every target whose type is compatible with the effect type. `gripType` and `gripListType` in `src/substrate.ts` give the type of one grip and of a list of grips. The README's section "Instruments and substrates" describes the same facts.
+
+## Routing
+
+In this document, a source names a pair of a name and a stream with its signature, together, for some sources, with a current value: the last value the source produced. In this document, a port names a triple of a name, a signature, and a kind, which is either changes or levels. In this document, a level names a source whose signature is $(𝔹, ∨, false)$, where $𝔹$ is the set of the two booleans. These are the README's meanings of the three words.
+
+In this document, the routing table names a relation $B ⊆ Sources × Ports$. A pair $(s, p)$ in $B$ means that the source $s$ feeds the port $p$. A pair is in the relation at most once, so a second binding of the same source to the same port is refused. Status: realized.
+
+A pair $(s, p)$ may enter $B$ only when the type of $s$ is a structural subtype of the type of $p$, written $type(s) ≤ type(p)$. The relation $≤$ holds when the two types have the same kind and, according to that kind, the following condition holds. Two vector types must have the same length. Two set types must have element types related by $≤$. A record type is a subtype of another when it has every field of the other, with a type related by $≤$, and it may have more fields. Two types known by their name only must have the same name. Only the types are compared: the monoid of $s$ is not compared with the monoid of $p$, and the port's monoid is the one that merges what reaches the port. A value that reaches the port and does not have the port's type is dropped. Status: realized.
+
+The stream of a port $p$ of kind changes, with signature $(T, ·_p, e_p)$, is the interleaving under $·_p$ of the streams of the sources $s$ such that $(s, p) ∈ B$. In each step it produces the merge under $·_p$ of the changes those sources produce in the step, or nothing when none of them produces a change. The port therefore receives the changes of its sources, not their states. When $B$ changes, the port's stream follows the new relation from the next step. Status: realized; the laws of $·_p$ are checked on samples.
+
+The stream of a port $p$ of kind levels has the signature $(𝔹, ∨, false)$. The port keeps a last value $ℓ_s$ for each source $s$ with $(s, p) ∈ B$, and its value is the join
+
+$$⋁_{(s, p) ∈ B} ℓ_s$$
+
+which is false when no source feeds the port. When a source $s$ begins to feed $p$, $ℓ_s$ is the current value of $s$ if $s$ provides one, and false otherwise. When $s$ stops feeding $p$, $ℓ_s$ leaves the join. The port produces the join each time one of its sources produces a value. It also produces the join in the step after a source begins or stops feeding it, when that changes the join. The stream may produce the same value twice in a row. A level port refuses a source whose type is not boolean. Status: realized.
+
+In this document, a rule names a tuple $r = (ℓ, s, p, q)$ of a level $ℓ$, a source $s$, a port $p$, and an optional port $q$. While $ℓ$ is on, $s$ feeds $p$, and if $q$ is given, $s$ no longer feeds $q$. The state of a rule is the last value of its level. A level that no rule watched before starts in its current value if it provides one, and starts off otherwise. Status: realized.
+
+Let $B_0$ be the pairs that bindings made, and let $R$ be the set of rules whose level is on. For a pair $(s, p)$, let $a(s, p)$ be the number of rules in $R$ whose source is $s$ and whose port is $p$, and let $u(s, p)$ be the number of rules in $R$ whose source is $s$ and whose optional port $q$ is $p$. The routing table in effect is the relation $B$ such that
+
+$$(s, p) ∈ B ⟺ a(s, p) > 0 ∨ ((s, p) ∈ B_0 ∧ u(s, p) = 0)$$
+
+A rule is therefore a function from the state of its level to a change of $B$: when the level turns on, the rule adds $(s, p)$ and suspends $(s, q)$, and when it turns off, the rule withdraws both. Status: realized.
+
+The formula has four consequences, which the README states as the counting semantics of rules. A pair that two rules add stays in $B$ until both levels are off. A pair that two rules suspend comes back only when both levels are off. A pair that one rule adds and another suspends stays in $B$. A rule suspends only a pair of $B_0$, and a suspended pair that leaves $B_0$, because its binding was undone, does not come back when the level turns off. Status: realized.
+
+A rule is refused unless $type(s) ≤ type(p)$ and, when $q$ is given, $type(s) ≤ type(q)$, and the refusal happens before any pair of $B$ changes. A rule applies in the step of its level's channel, and the stream of the port changes in the step after. Status: realized.
+
+Polymorphism is structural, as white paper §5.6 states it: an instrument is bound to every target whose accepted type is a structural supertype of its effect type, and its definition names no particular substrate. Status: realized.
+
+In this document, the carrier of a type names its set of values as the structural description of the type gives it, for example "a number" or "a vector of two numbers". A domain, in the README's sense, is the set of numbers a target's value belongs to and how a drag moves through that set, for example the reals modulo 360 or the interval from 0 to 100. The compatibility check at binding compares carriers and not domains: a hue and a length are both numbers, so a binding accepts one where the other is expected. The check does not compare monoids of changes either. White paper §10.2 records that domains are not compared at binding, and white paper §9.1 develops the comparison of monoids of changes and of the topology of the values. Status: comparing domains and monoids at binding is open.
+
+In the library, `source`, `port` and `levelPort` in `src/routing.ts` (lines 19 to 81) build sources and the two kinds of port; a port's kind is its field `join`, `'changes'` or `'levels'`. `createRouter` (lines 166 to 405) holds the routing table. Its `bind` checks `compatible` from `src/type.ts` (lines 79 to 108) and refuses an `already-bound` pair. Its `changes` stream interleaves the sources with the port's merge, and its `levels` stream keeps the last value of each source in `last` and reads `current` when a source begins to feed the port. The counts $a$ and $u$ are the maps `adds` and `suspensions`, and the formula for $B$ is the function `feeds` (lines 230 to 231). The router's `watch` keeps the last value of each level that a rule watches, and its `rule` checks both ports before changing a binding. `pickUp` in `src/substrate.ts` binds an instrument to every compatible target. The README's sections "Types" and "Routing" describe the same facts, and its section "Domains" says that a binding still checks only that a value is a number.
