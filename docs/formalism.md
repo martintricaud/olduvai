@@ -109,7 +109,7 @@ In the library, the type `Instrument<I, A, E>` in `src/instrument.ts` (lines 10 
 
 ## 5. Routing
 
-In this document, a source names a pair of a name and a stream with its signature, together, for some sources, with a current value: the last value the source produced. In this document, a port names a triple of a name, a signature, and a kind, which is either changes or levels. In this document, a level names a source whose signature is $(𝔹, ∨, false)$, where $𝔹$ is the set of the two booleans. These are the README's meanings of the three words.
+In this document, a source names a pair of a name and a stream with its signature, together, for some sources, with a current value: the last value the source produced. In this document, a port names a triple of a name, a signature, and a kind, which is either changes or states. In this document, a level names a source whose signature is $(𝔹, ∨, false)$, where $𝔹$ is the set of the two booleans. These are the README's meanings of the three words.
 
 In this document, the routing table names a relation $B ⊆ Sources × Ports$. A pair $(s, p)$ in $B$ means that the source $s$ feeds the port $p$. Sources and ports are identified by their names. A binding of a source to a port is refused while an earlier binding of the same pair is not undone. Status: realized.
 
@@ -117,11 +117,13 @@ A pair $(s, p)$ may enter $B$ only when the type of $s$ is a structural subtype 
 
 The stream of a port $p$ of kind changes, with signature $(T, ·_p, e_p)$, is the interleaving under $·_p$ of the streams of the sources $s$ such that $(s, p) ∈ B$. In each step it produces the merge under $·_p$ of the changes those sources produce in the step, or nothing when none of them produces a change. The port therefore receives the changes of its sources, not their states. When $B$ changes, the port's stream follows the new relation from the next step. Status: realized; the laws of $·_p$ are checked on samples.
 
-The stream of a port $p$ of kind levels has the signature $(𝔹, ∨, false)$. The port keeps a last value $ℓ_s$ for each source $s$ with $(s, p) ∈ B$, and its value is the join
+The stream of a port $p$ of kind states, with signature $(T, ·_p, e_p)$, is built from the values of its sources and not from their changes. The port keeps a last value $v_s$ for each source $s$ with $(s, p) ∈ B$, and its value is the join
 
-$$⋁_{(s, p) ∈ B} ℓ_s$$
+$$v_{s_1} ·_p v_{s_2} ·_p ⋯ ·_p v_{s_m}$$
 
-which is false when no source feeds the port. When a source $s$ begins to feed $p$, $ℓ_s$ is the current value of $s$ if $s$ provides one, and false otherwise. When $s$ stops feeding $p$, $ℓ_s$ leaves the join. The port produces the join each time one of its sources produces a value. It also produces the join in the step after a source begins or stops feeding it, when that changes the join. The stream may produce the same value twice in a row. A level port refuses a source whose type is not boolean. Status: realized.
+over the sources $s_1, …, s_m$ that feed it, which is $e_p$ when no source feeds the port. Because $·_p$ is commutative, the join does not depend on the order of the sources. When a source $s$ begins to feed $p$, $v_s$ is the current value of $s$ if $s$ provides one, and $e_p$ otherwise. When $s$ stops feeding $p$, $v_s$ leaves the join. The port produces the join each time one of its sources produces a value. It also produces the join in the step after a source begins or stops feeding it, when that changes the join. The stream may produce the same value twice in a row. Status: realized; the laws of $·_p$ are open for a state port, because its monoid is given without samples and the library does not check it.
+
+A level port is the state port whose signature is $(𝔹, ∨, false)$. Its value is true while one of the sources that feed it last produced true. A state port of numbers under the minimum, whose neutral element is $+∞$, gives the smallest of the last values of its sources. A state port refuses a source whose type is not a structural subtype of the port's, as every port does. Status: realized.
 
 In this document, a rule names a tuple $r = (ℓ, s, p, q)$ of a level $ℓ$, a source $s$, a port $p$, and an optional port $q$. While $ℓ$ is on, $s$ feeds $p$, and if $q$ is given, the binding of $s$ to $q$ is suspended. The formula below gives the case where a suspended pair still feeds $q$. The state of a rule is the last value of its level. A level that no rule watched before starts in its current value if it provides one, and starts off otherwise. Status: realized.
 
@@ -139,7 +141,7 @@ Polymorphism is structural, as white paper §5.6 states it: an instrument is bou
 
 In this document, the carrier of a type names its set of values as the structural description of the type gives it, for example "a number" or "a vector of two numbers". A domain, in the README's sense, is the set of numbers a target's value belongs to and how a drag moves through that set, for example the reals modulo 360 or the interval from 0 to 100. The compatibility check at binding compares carriers and not domains: a hue and a length are both numbers, so a binding accepts one where the other is expected. The check does not compare monoids of changes either. White paper §10.2 records that domains are not compared at binding, and white paper §9.1 develops the comparison of monoids of changes and of the topology of the values. Status: comparing domains and monoids at binding is open.
 
-In the library, `source`, `port` and `levelPort` in `src/routing.ts` (lines 19 to 81) build sources and the two kinds of port; a port's kind is its field `join`, `'changes'` or `'levels'`. `createRouter` (lines 166 to 405) holds the routing table. Its `bind` checks `compatible` from `src/type.ts` (lines 79 to 108) and refuses an `already-bound` pair. Its `changes` stream interleaves the sources with the port's merge, and its `levels` stream keeps the last value of each source in `last` and reads `current` when a source begins to feed the port. The counts $a$ and $u$ are the maps `adds` and `suspensions`, and the formula for $B$ is the function `feeds` (lines 230 to 231). The router's `watch` keeps the last value of each level that a rule watches, and its `rule` checks both ports before changing a binding. `pickUp` in `src/substrate.ts` binds an instrument to every compatible target. The README's sections "Types" and "Routing" describe the same facts, and its section "Domains" says that a binding still checks only that a value is a number.
+In the library, `source`, `port`, `statePort` and `levelPort` in `src/routing.ts` (lines 19 to 83) build sources and the two kinds of port; a port's kind is its field `join`, `'changes'` or `'states'`, and `levelPort(name)` is `statePort(name, booleanType, or)`. `createRouter` (from line 168) holds the routing table. Its `bind` checks `compatible` from `src/type.ts` (lines 79 to 108) and refuses an `already-bound` pair. Its `changes` stream (line 198) interleaves the sources with the port's merge, and its `states` stream (line 204) keeps the last value of each source in `last`, folds them with the port's merge, and reads `current` when a source begins to feed the port. The counts $a$ and $u$ are the maps `adds` and `suspensions`, and the formula for $B$ is the function `feeds` (lines 233 to 234). The router's `watch` keeps the last value of each level that a rule watches, and its `rule` checks both ports before changing a binding. `pickUp` in `src/substrate.ts` binds an instrument to every compatible target. The README's sections "Types" and "Routing" describe the same facts, and its section "Domains" says that a binding still checks only that a value is a number.
 
 ## 6. The lifecycle contract
 
@@ -214,7 +216,7 @@ The figures of this document are wiring diagrams for the systems of sections 2 t
 | A line with an arrowhead, labelled with a signature | `wire` | A stream of changes with its type and its monoid. | Section 2 |
 | The end of a wire on a box, labelled with a port's name | `port` | A port of the system that the box denotes. | Section 5 |
 | A circle labelled with the operation of a monoid, fed by several wires | `merge` | A port of kind changes, whose stream interleaves the streams of the wires under that monoid. | Section 5 |
-| A circle labelled ∨, fed by several wires | `join` | A port of kind levels, whose value is the join of the last values of the wires. | Section 5 |
+| A circle labelled with the monoid of a state port, ∨ for a level port or min for a port of numbers under the minimum, fed by several wires | `join` | A port of kind states, whose value is the join, under that monoid, of the last values of the wires. | Section 5 |
 | A box with two output positions and a dashed control wire from the wire of a level | `switch` | A rule, whose two positions are the two ports that the rule names. A rule is drawn as a box because it is a system with a state, the last value of its level, and the router keeps that value. | Section 5 |
 | A box labelled with the holder's name, in front of a port | `admit` | The hold of a held substrate. The hold is drawn as a box because it is a system with a state, the holder's name, and the hold is built as a Mealy machine with that state. | Section 3 |
 | A rectangle labelled with the values of held and targeting | `state` | A state of the structure over which the contract is stated. | Section 6 |
@@ -241,7 +243,7 @@ The following table lists each formal element of this document, the functions an
 | Instrument | `Instrument<I, A, E>`, `mealy`, `run`, `pickUp` | `src/instrument.ts`, `src/substrate.ts` | realized; open for the purity of the transfer function |
 | Source | `source`, `Source<T>`, `axis` | `src/routing.ts` | realized |
 | Port, changes | `port`, `Port<T>` with `join: 'changes'` | `src/routing.ts` | realized |
-| Port, levels | `levelPort`, `Port<T>` with `join: 'levels'` | `src/routing.ts` | realized |
+| Port, states | `statePort`, `Port<T>` with `join: 'states'`; `levelPort` is its boolean case | `src/routing.ts` | realized; open for the laws of the port's monoid |
 | Binding | `bind` of `createRouter`, `compatible`, `bindings()` | `src/routing.ts`, `src/type.ts` | realized; open for comparing domains and monoids |
 | Rule | `rule` of `createRouter`, `RoutingRule`, `rules()` | `src/routing.ts` | realized |
 | Contract check alone | `lifecycleViolations` | `src/instrument.ts` | checked on samples |
