@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { fromKeyboard } from '../src/keyboard';
 import { createMachine } from '../src/machine';
 import type { Machine, Stream } from '../src/machine';
-import { or, sum, vector } from '../src/monoid';
+import { min, or, sum, vector } from '../src/monoid';
 import { fromPointer } from '../src/pointer';
-import { axis, createRouter, levelPort, port, source } from '../src/routing';
+import { axis, createRouter, levelPort, port, source, statePort } from '../src/routing';
 import type { RuleLine } from '../src/routing';
 import { from, map } from '../src/signal';
 import { booleanType, scalarType, signature, vectorType } from '../src/type';
@@ -386,5 +386,28 @@ describe('a rule over level ports', () => {
 
     dispatch(keys, 'keyup', { key: 'Alt' });
     expect(seen).toEqual({ a: [true, false, true], b: [true, false] });
+  });
+});
+
+describe('a rule into a state port', () => {
+  it('moves a scalar source into a state port under min while a level is on, and revoking it gives Infinity back', () => {
+    const m = createMachine();
+    const router = createRouter(m);
+    const shift = m.pushChannel<boolean>('shift');
+    const step = m.pushChannel<number>('step');
+    const grid = router.open(statePort('grid', scalarType, min));
+    const seen = collected(m, grid.stream());
+    const verdict = router.rule({
+      while: source('shift', LEVEL, () => from(m, shift)),
+      source: source('step', AMOUNT, () => from(m, step), () => 15),
+      port: grid,
+    });
+
+    shift.push(true);
+    step.push(5);
+    expect(seen).toEqual([15, 5]);
+
+    if (verdict.ok) verdict.revoke();
+    expect(seen).toEqual([15, 5, Infinity]);
   });
 });

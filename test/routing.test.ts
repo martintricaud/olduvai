@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createMachine } from '../src/machine';
 import type { Machine, Stream } from '../src/machine';
-import { max, or, record, sum, vector } from '../src/monoid';
-import { axis, createRouter, levelPort, port, source } from '../src/routing';
+import { max, min, or, record, sum, vector } from '../src/monoid';
+import { axis, createRouter, levelPort, port, source, statePort } from '../src/routing';
 import type { Binding } from '../src/routing';
 import { from, scan } from '../src/signal';
 import { booleanType, recordType, scalarType, signature, vectorType } from '../src/type';
@@ -376,5 +376,74 @@ describe('level ports', () => {
     snap.bind(qLevel);
 
     expect(router.bindings()).toEqual([{ source: 'q', port: 'snap' }]);
+  });
+});
+
+/** A machine with a router, a scalar state port named "grid" under `min` and two scalar sources. */
+const grids = () => {
+  const m = createMachine();
+  const router = createRouter(m);
+  const dial = m.pushChannel<number>('dial');
+  const field = m.pushChannel<number>('field');
+  const grid = router.open(statePort('grid', scalarType, min));
+  return {
+    m,
+    router,
+    dial,
+    field,
+    grid,
+    dialSource: source('dial', AMOUNT, () => from(m, dial)),
+    fieldSource: source('field', AMOUNT, () => from(m, field)),
+    seen: collected(m, grid.stream()),
+  };
+};
+
+describe('state ports', () => {
+  it('gives the smaller of the last values of two scalar sources under min', () => {
+    const { dial, field, grid, dialSource, fieldSource, seen } = grids();
+    grid.bind(dialSource);
+    grid.bind(fieldSource);
+
+    dial.push(15);
+    field.push(5);
+    dial.push(1);
+    dial.push(45);
+
+    expect(seen).toEqual([15, 5, 1, 5]);
+  });
+
+  it('gives the neutral element, Infinity, in the step after its one source is unbound', () => {
+    const { dial, grid, dialSource, seen } = grids();
+    const verdict = grid.bind(dialSource);
+    dial.push(15);
+
+    if (verdict.ok) verdict.unbind();
+
+    expect(seen).toEqual([15, Infinity]);
+  });
+
+  it('takes the value of a source whose current is 5 when it is bound, without a value of that source', () => {
+    const { m, grid, seen } = grids();
+    const held = m.pushChannel<number>('held');
+
+    grid.bind(source('held', AMOUNT, () => from(m, held), () => 5));
+
+    expect(seen).toEqual([5]);
+  });
+
+  it('refuses a boolean source, and lists a scalar source bound to it like any binding', () => {
+    const { m, router, grid, dialSource } = grids();
+    const q = m.pushChannel<boolean>('q');
+
+    expect(grid.bind(source('q', LEVEL, () => from(m, q)))).toEqual({
+      ok: false,
+      reason: 'type-mismatch',
+      at: '$',
+      why: 'boolean where scalar is expected',
+    });
+
+    grid.bind(dialSource);
+
+    expect(router.bindings()).toEqual([{ source: 'dial', port: 'grid' }]);
   });
 });
