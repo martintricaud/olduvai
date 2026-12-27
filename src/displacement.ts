@@ -45,8 +45,9 @@ export type EndoInstrument<I, A, S> = {
  * across it. In a `press`, `chart` maps the target's values to frame pixels; `snap` is the multiple the
  * target offers to an instrument that snaps, absent when the target offers none; `target` is null when
  * the press is on no target. A `level` is a named boolean input of the definition, such as "snap", which
- * the host feeds from a router level port; a definition ignores the names it does not read. A `frame` is
- * one animation frame; `dt` is in milliseconds.
+ * the host feeds from a router level port. A `quantity` is a named numeric input of the definition, such
+ * as the step to snap to, which the host feeds from a router state port. A definition ignores the names of
+ * levels and quantities it does not read. A `frame` is one animation frame; `dt` is in milliseconds.
  */
 export type DisplacementInput =
   | { readonly kind: 'move'; readonly p: Pt }
@@ -57,6 +58,7 @@ export type DisplacementInput =
   | { readonly kind: 'release' }
   | { readonly kind: 'modifier'; readonly shift: boolean }
   | { readonly kind: 'level'; readonly name: string; readonly on: boolean }
+  | { readonly kind: 'quantity'; readonly name: string; readonly value: number }
   | { readonly kind: 'frame'; readonly dt: number };
 
 /** A displacement instrument, with what an environment needs to host it. */
@@ -104,6 +106,7 @@ export const displace: Displacement<DisplaceAttrs> = {
           return [{ ...attrs, held: null }, identity];
         case 'modifier':
         case 'level':
+        case 'quantity':
         case 'frame':
           return [attrs, identity];
       }
@@ -117,8 +120,8 @@ export const displace: Displacement<DisplaceAttrs> = {
 /**
  * What the instrument made by `displacementInstrument` receives.
  * `feed` carries one input, with the name of the target the instrument holds, or null: for a press, the
- * target under its point of action; afterwards, until the release, that same target. A `level` input
- * reaches the definition like a move.
+ * target under its point of action; afterwards, until the release, that same target. A `level` or a
+ * `quantity` input reaches the definition like a move.
  * `reframe` converts the points of the state from one frame to another, and produces no effect.
  * `gain` sets the number by which the pointer's later movements along the axis are multiplied during a
  * hold; it is 1 until a first `gain` arrives. Movement across the axis, which a definition may read for
@@ -158,8 +161,8 @@ export const displacementGain = <A>(definition: Displacement<A>, state: Displace
  * During a hold, each movement of the pointer along the axis is multiplied by the fed gain before the
  * definition receives it, so a gain applies to the movements that follow it and not to earlier ones. Outside a
  * hold, the definition receives the pointer unchanged.
- * A `level` input reaches the definition in and outside a hold; during a hold, the endo the definition
- * returns for it is applied like the endo of a move.
+ * A `level` or a `quantity` input reaches the definition in and outside a hold; during a hold, the endo the
+ * definition returns for it is applied like the endo of a move.
  * An abort during a hold sends two grips in one step: an `apply` of the constant function that gives
  * the value at the press, then an `end`. The definition then receives a release.
  */
@@ -225,7 +228,7 @@ export type Freedom = { readonly chart: Chart<number>; readonly value: number; r
  * What the instrument made by `displacementOnPlane` receives. Points are in screen pixels.
  * A `move` names the element under the pointer, if any. A `press` gives the element under the point of
  * action, with its number along each screen axis; an axis along which the element does not move is null.
- * A `level` reaches both runs unchanged.
+ * A `level` and a `quantity` reach both runs unchanged.
  */
 export type PlaneInput =
   | { readonly kind: 'move'; readonly p: Pt; readonly over: ElementId | undefined }
@@ -236,6 +239,7 @@ export type PlaneInput =
   | { readonly kind: 'release' }
   | { readonly kind: 'modifier'; readonly shift: boolean }
   | { readonly kind: 'level'; readonly name: string; readonly on: boolean }
+  | { readonly kind: 'quantity'; readonly name: string; readonly value: number }
   | { readonly kind: 'frame'; readonly dt: number };
 
 /** The instrument's state once per axis, the element it holds, and the element under the pointer. */

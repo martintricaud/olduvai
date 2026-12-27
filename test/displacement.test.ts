@@ -261,19 +261,26 @@ describe('displacementInstrument on abort', () => {
   });
 });
 
-/** The state of `doubler`: whether it holds a target, the last level named `double`, and the target's snap at the press. */
+/**
+ * The state of `doubler`: whether it holds a target, the last level named `double`, the last quantity named `add`,
+ * and the target's snap at the press.
+ */
 type DoublerAttrs = {
   readonly held: boolean;
   readonly level: { readonly name: string; readonly on: boolean } | null;
+  readonly quantity: { readonly name: string; readonly value: number } | null;
   readonly snap: number | undefined;
 };
 
-/** A definition that reads the level `double`: while it is on during a hold, its endo doubles the target's value. */
+/**
+ * A definition that reads the level `double` and the quantity `add`. During a hold, its endo doubles the target's
+ * value when `double` turns on, and adds the value of `add` when one arrives.
+ */
 const doubler: Displacement<DoublerAttrs> = {
   name: 'doubler',
   label: 'Doubler',
   instrument: {
-    attrs: { held: false, level: null, snap: undefined },
+    attrs: { held: false, level: null, quantity: null, snap: undefined },
     transfer: (input, attrs) => {
       switch (input.kind) {
         case 'press':
@@ -284,6 +291,11 @@ const doubler: Displacement<DoublerAttrs> = {
           if (input.name !== 'double') return [attrs, identity];
           const next = { ...attrs, level: { name: input.name, on: input.on } };
           return [next, attrs.held && input.on ? (v: number) => v * 2 : identity];
+        }
+        case 'quantity': {
+          if (input.name !== 'add') return [attrs, identity];
+          const next = { ...attrs, quantity: { name: input.name, value: input.value } };
+          return [next, attrs.held ? (v: number) => v + input.value : identity];
         }
         case 'move':
         case 'modifier':
@@ -337,5 +349,40 @@ describe('displacementInstrument with level inputs', () => {
     feed('slider', { kind: 'press', target: { chart, value: 200, snap: 45 } });
 
     expect(hand.attrs().attrs.snap).toBe(45);
+  });
+});
+
+describe('displacementInstrument with quantity inputs', () => {
+  const quantity = (name: string, value: number): DisplacementInput => ({ kind: 'quantity', name, value });
+
+  it('gives a quantity fed during a hold to the definition, and sends its endo as an apply to the held target', () => {
+    const { slider, hand, feed } = inHand(doubler);
+    feed('slider', pressOn(200));
+
+    feed('slider', quantity('add', 5));
+
+    expect(hand.attrs().attrs.quantity).toEqual({ name: 'add', value: 5 });
+    expect(slider.current()).toBe(205);
+    expect(slider.holder()).toBe('hand');
+  });
+
+  it('gives a quantity fed outside a hold to the definition, and sends nothing', () => {
+    const { slider, hand, feed } = inHand(doubler);
+
+    feed(null, quantity('add', 5));
+
+    expect(hand.attrs().attrs.quantity).toEqual({ name: 'add', value: 5 });
+    expect(slider.current()).toBe(200);
+    expect(slider.holder()).toBeUndefined();
+  });
+
+  it('sends nothing for a quantity whose name the definition does not read', () => {
+    const { slider, hand, feed } = inHand(doubler);
+    feed('slider', pressOn(200));
+
+    feed('slider', quantity('other', 5));
+
+    expect(hand.attrs().attrs.quantity).toBeNull();
+    expect(slider.current()).toBe(200);
   });
 });
