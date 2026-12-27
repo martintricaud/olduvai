@@ -16,6 +16,8 @@ The library is planned in five layers.
 | 4 | Constraints and bidirectional bindings | Built: settling (`src/constraint.ts`), and a substrate whose values are related by rules and links (`src/constrained.ts`) |
 | 5 | Instrument lifecycle | Built ahead of layers 3 and 4, to validate the stream layer on existing instruments: the instrument contract (`src/instrument.ts`), substrates and pick-up (`src/substrate.ts`), the Add and Delete instruments over containers (`src/container.ts`), and the hosting of instruments in an application (`src/host.ts`) |
 
+`docs/formalism.md` states the library's streams, substrates, instruments, routing, lifecycle contract and compositions in mathematical terms. Each statement is followed by the functions and source files that realize it, and carries one of three statuses: realized, checked on samples, or open. The document's figures use the notation of wiring diagrams that its Notation section defines.
+
 ## Merges
 
 Two inputs can reach the same state with no defined order between them: two hands, two devices, two users. A stream therefore carries changes, and each stream declares how two changes merge. The merge must be a commutative monoid: `concat` is associative and commutative, and `empty` is neutral for it. Every arrival order of the same changes then gives the same state.
