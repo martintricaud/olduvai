@@ -9,7 +9,7 @@ The document uses the README's words for the library's things: stream, change, m
 Every formal statement is followed by a sentence of the form "Status: realized.", "Status: checked on samples." or "Status: open.". A status sentence may give one status for each part of a compound statement. The three words have the following meaning:
 
 - In this document, a statement is realized when the library implements it as stated, by its construction or by a type check it runs, for every value.
-- In this document, a statement is checked on samples when the library tests it, at the moment a value is declared or when a program calls one of the two checks of section 6, on samples that the programmer supplies, or, for the merge of grips, on samples that the library supplies, and throws or reports when a sample breaks it. Such a check shows nothing about values that are not among the samples.
+- In this document, a statement is checked on samples when the library or its test suite tests it on finite samples and fails when a sample breaks it. The library tests a statement when a value is declared or when a program calls one of the two checks of section 6, on samples that the programmer supplies, or, for the merge of grips, on samples that the library supplies, and it then throws or reports. The test suite tests a statement on samples written in a test file. Such a check shows nothing about values that are not among the samples.
 - In this document, a statement is open when the library neither implements it nor checks it.
 
 A definition, written in the form "in this document, X names ...", records a choice of words and carries no status. A statement about the logic or the mathematics alone, which says nothing about the library, carries no status either.
@@ -149,9 +149,9 @@ The first conjunct is $AG(held → EF ¬held)$: from every reachable state in wh
 
 The third conjunct is $AG(held ∧ ¬targeting → EF targeting)$: from every reachable state in which the instrument is held and affects no target, some sequence of inputs leads to a state in which it affects one, so a held instrument can always acquire a target. The fourth conjunct is $AG(held ∧ targeting → EF ¬targeting)$: from every reachable state in which the held instrument affects a target, some sequence of inputs leads to a state in which it affects none, so a held instrument can always release its target. Status: checked on samples for each instrument that a program submits to one of the two checks below; open for every other instrument.
 
-Figure 1 draws the states of the contract in the notation of section 9. It shows the three states that an instrument can reach, the four inputs that move between them, and, under the states, the set of states that each conjunct requires to be reachable. The state in which the instrument is not held and affects a target is not drawn, because an instrument affects a target only through the bindings that its pick-up makes and its drop undoes.
+Figure 1 draws the states of the contract in the notation of section 9. It shows the three states that an instrument can reach, the four inputs that move between them, with a drop from each of the two states in which the instrument is held, and, under the states, the set of states that each conjunct requires to be reachable. The state in which the instrument is not held and affects a target is not drawn, because an instrument affects a target only through the bindings that its pick-up makes and its drop undoes. A drop leads from either held state to the state in which the instrument is not held, because the drop unbinds every target and stops the run whatever the instrument's state, and the unbinding frees any hold the instrument had.
 
-![Figure 1: the states of an instrument's lifecycle over the atoms held and targeting, the inputs pick-up, drop, target and release, and the goals of the four conjuncts.](figures/lifecycle.svg)
+![Figure 1: the states of an instrument's lifecycle over the atoms held and targeting, the inputs pick-up, drop, target and release, with a drop from both held states, and the goals of the four conjuncts.](figures/lifecycle.svg)
 
 Every conjunct has the form $AG(φ → EF ψ)$, which claims that a state satisfying $ψ$ can be reached from every reachable state satisfying $φ$; it is a claim about the set of continuations of a state, and not about one sequence of states. No formula of the linear-time logic LTL is equivalent to $AG EF p$, which is a standard separation between CTL and LTL, so the contract cannot be stated in LTL (white paper §8.1 and §8.2).
 
@@ -171,11 +171,35 @@ In the library, the check of an instrument alone is `lifecycleViolations` in `sr
 
 ## 7. Composition
 
-This section is written after the series composition of instruments lands.
+### Series
+
+Let $(A, I, E^{*}, a_0, τ_1)$ and $(B, E, F^{*}, b_0, τ_2)$ be two instruments whose effects are finite lists, where $E^{*}$ is the free monoid of finite lists of elements of $E$. Their series composition is the instrument $(A × B, I, F^{*}, (a_0, b_0), τ)$ whose transfer function is defined as follows. For an input $i$ and a state $(a, b)$, let $(a', o) = τ_1(i, a)$. When $o$ is absent, $τ(i, (a, b)) = ((a', b), nothing)$. When $o$ is the list $e_1, …, e_k$, let $b^{(0)} = b$ and $(b^{(j)}, o_j) = τ_2(e_j, b^{(j−1)})$ for $j = 1, …, k$, and let $f$ be the concatenation, in order, of the lists $o_j$ that are present. Then $τ(i, (a, b)) = ((a', b^{(k)}), f)$ when $f$ is not empty, and $((a', b^{(k)}), nothing)$ when it is empty. The second instrument therefore runs once per element of the first instrument's list, in order, with its state passed from one run to the next. Status: realized.
+
+The effects of the stages are lists because a stage may have to say two things in one step. An instrument whose effects are single effects becomes a stage by giving each effect as a list of one element. Status: realized.
+
+In the reading of white paper §7.3, series composition is Kleisli composition for lists, and the stage that passes each input on unchanged, as a list of one element, is its unit. Status: realized for the composition; checked on samples for associativity and for the unit on both sides.
+
+A picked-up instrument delivers one addressed effect per step, where an addressed effect is a pair of a target's name and an effect for it (section 4). A composite whose last stage is a displacement instrument gives, in one step, a list of such pairs whose effects are lists of grips. It is ended by a stage that concatenates, in order, the lists of grips of one step into one pair, when all the pairs of the step name the same target. A step whose pairs name two targets is an error. Status: realized.
+
+### Parallel
+
+Two streams bound to one port of kind changes are interleaved under the port's monoid (section 5). This is the parallel composition of their producers at that port, and its result does not depend on the order of arrival, because the monoid is commutative (section 2). Status: realized; the laws of the port's monoid are checked on samples.
+
+An instrument that moves an element with one number per screen axis runs once per axis, with no change to its transfer function. Each run receives the pointer with its own axis first and the element's number along that axis, and the two functions of a number that the runs return make one function on the position. These are two runs of one instrument in parallel, whose outputs are combined into one command. Status: realized.
+
+### Feedback
+
+The fold that is a substrate's state passes each state back to the action with the next change: $s_k = act(s_{k−1}, d_k)$ (section 3). This is the feedback loop, a trace in the categorical sense, that white paper §5.2 calls persistence. The run of an instrument has the same form, with $τ$ in place of $act$ (section 4). Status: realized.
+
+### Compositions not treated
+
+Three kinds of composition are open. Constraint-mediated composition, in which one instrument limits another, is open; white paper §7.2 (c) and §7.5 develop it. Higher-order composition, in which one instrument acts on another instrument's state, is open; white paper §7.2 (d) and §7.6 develop it. The contract of a composite is open; white paper §7.7 states it as a conjecture. Status: open.
+
+In the library, `series(first, second)` in `src/series.ts` is the series composition, whose state is the pair of the two states, and `single(instrument)` turns an instrument with single effects into a stage. `gatherGrips(instrument)` in the same file ends a composite whose last stage is a displacement instrument, because `pickUp` pushes one addressed effect per step, and it throws an error when one step addresses two targets. `test/series.test.ts` checks on samples that both bracketings of three stages give the same effects, and that the stage that passes its input on is a unit on both sides. Parallel composition at a port is `interleave` in `src/signal.ts`, which a port of kind changes in `src/routing.ts` uses, and the per-axis runs are `displacementOnPlane` in `src/displacement.ts`. Feedback is `scan` in `src/signal.ts`, which `mergedSubstrate` and `heldSubstrate` in `src/substrate.ts` use. The README's subsection "Composing instruments in series" describes series composition.
 
 ## 8. Targeting
 
-The README's Targeting section states the correspondence $F$ from the elements a view draws to the points of the plane, its converse, the four operators derived from the two, and the two adjunctions between the image and the upper inverse of each correspondence. This document does not restate them. Status: realized.
+The README's Targeting section states the correspondence $F$ from the elements a view draws to the points of the plane, its converse, the four operators derived from the two, and the two adjunctions between the image and the upper inverse of each correspondence. This document does not restate them. Status: the four operators are realized; the two adjunctions are checked on samples.
 
 In the library, `correspondence` and `converse` in `src/targeting.ts` (lines 71 and 86) derive the four operators from a view's `graph()`. The tests at lines 99 and 138 of `test/targeting.test.ts` check the two adjunctions on samples.
 
@@ -197,11 +221,11 @@ The figures of this document are wiring diagrams for the systems of sections 2 t
 | An arrow between two such rectangles, labelled with an input | `input` | A transition by that input. | Section 6 |
 | A bracket under rectangles, labelled with a formula of the form EF ψ | `goal` | The set of states that satisfy ψ, which one conjunct of the contract requires to be reachable. | Section 6 |
 
-In this document, a figure that contains boxes and wires denotes the system obtained by composing its boxes along its wires, in the sense of the wiring diagrams of David Jaz Myers' *Categorical Systems Theory* and of Patterson, Spivak and Vagner, "Wiring diagrams as normal forms for computing in symmetric monoidal categories" (ACT 2020, EPTCS 333). A state graph denotes a Kripke structure over the two atoms held and targeting, whose transitions carry the inputs that label the arrows. Every group element of a figure carries `data-denotes` with one of the values of the table, so that no mark is without a denotation.
+In this document, a figure that contains boxes and wires denotes the system obtained by composing its boxes along its wires, in the sense of the wiring diagrams of David Jaz Myers' *Categorical Systems Theory* and of Patterson, Spivak and Vagner, "Wiring diagrams as normal forms for computing in symmetric monoidal categories" (ACT 2020, EPTCS 333). A wire whose far end is on no box is an input of the whole system that the figure denotes. A state graph denotes a Kripke structure over the two atoms held and targeting, whose transitions carry the inputs that label the arrows. Every group element of a figure carries `data-denotes` with one of the values of the table, so that no mark is without a denotation.
 
-Figure 2 draws the situation of the README's machine example, with the two hands drawn as instruments. Read with the table, it denotes two instruments whose streams of effects, of signature (scalar, +), feed one port of kind changes merged by addition, and that port is the port named changes of the merged substrate total, whose set of states is ℝ and whose monoid of changes is (ℝ, +).
+Figure 2 draws the situation of the README's machine example, with the two hands drawn as instruments. Read with the table, it denotes two instruments, each with an input port named movement that receives the pointer's movement, of signature (vector(2), +), as an input of the whole figure, and whose streams of effects, of signature (scalar, +), feed one port of kind changes merged by addition, and that port is the port named changes of the merged substrate total, whose set of states is ℝ and whose monoid of changes is (ℝ, +).
 
-![Figure 2: two instruments, left hand and right hand, whose changes of signature (scalar, +) are merged by addition and feed the port changes of the merged substrate total.](figures/merged-under-two-hands.svg)
+![Figure 2: two instruments, left hand and right hand, each fed with a movement of signature (vector(2), +), whose changes of signature (scalar, +) are merged by addition and feed the port changes of the merged substrate total.](figures/merged-under-two-hands.svg)
 
 ## 10. Correspondence with the library
 
@@ -222,6 +246,9 @@ The following table lists each formal element of this document, the functions an
 | Rule | `rule` of `createRouter`, `RoutingRule`, `rules()` | `src/routing.ts` | realized |
 | Contract check alone | `lifecycleViolations` | `src/instrument.ts` | checked on samples |
 | Contract check in a scene | `traps`, `Contract<S, E>`, `Goal<S>` | `src/contract.ts` | checked on samples |
+| Series | `series`, `single`, `gatherGrips` | `src/series.ts` | realized; checked on samples for associativity and the unit |
+| Parallel | `interleave`; a port of kind changes | `src/signal.ts`, `src/routing.ts` | realized |
+| Feedback | `scan` in the substrates | `src/signal.ts`, `src/substrate.ts` | realized |
 
 ## 11. Open points
 
