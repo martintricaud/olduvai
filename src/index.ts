@@ -6,6 +6,7 @@ export * from './routing';
 export * from './pointer';
 export * from './keyboard';
 export * from './instrument';
+export * from './series';
 export * from './substrate';
 export * from './constraint';
 export * from './constrained';

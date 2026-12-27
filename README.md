@@ -224,6 +224,14 @@ inputs.push({ kind: 'release' });
 hand.drop();
 ```
 
+### Composing instruments in series
+
+`series(first, second)` is an instrument made of two instruments whose effects are lists. For each input it runs `first`, then runs `second` once per effect in the list `first` gave, in order, with the state of `second` carried from one run to the next. It gives the lists of `second` joined in order, and no effect when `first` gives none or when the joined list is empty. Its state is the pair of the two states. `single(instrument)` gives the same instrument with each effect as a list of one, so that an instrument with single effects can be a stage. `gatherGrips(instrument)` ends a composite whose last stage is a displacement instrument: it joins the grip lists of one step into one list for their target, and it throws an error when one step addresses two targets.
+
+The effects are lists because a stage may have to say two things in one step. Grip lists already solve the same problem at the output end, where an instrument applies a last command and ends its hold in one step. `pickUp` pushes one addressed effect per step, so a composite that ends in a displacement instrument must give one addressed list per step, which is what `gatherGrips` does.
+
+In the reading of white paper §7.3, series composition is Kleisli composition for lists, and the bare pointer, a stage that passes each input on unchanged, is its unit; the tests check associativity and the unit on samples only.
+
 ### Targets that come and go
 
 An interface mounts and removes widgets while instruments are in hand. `pickUp` returns `reach(target)`, which binds the instrument to a target that appeared after the pick-up, and `leave(name)`. A substrate returns `dispose`, which stops it and frees its name, so that a target created later under the same name is reachable. A port of a router can be closed for the same reason.
