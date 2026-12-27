@@ -1,6 +1,6 @@
 # Formal statement of olduvai
 
-## Purpose and status
+## 1. Purpose and status
 
 This document states in mathematical terms what a stream, a substrate, an instrument and a routing are in olduvai. Its formal paragraphs name no function or type of the code. A reader can therefore check them against the literature without reading TypeScript. Each formal section is followed by a paragraph that begins with "In the library". That paragraph names the functions and source files that realize the section, and it says which laws the library checks on samples only.
 
@@ -9,16 +9,16 @@ The document uses the README's words for the library's things: stream, change, m
 Every formal statement is followed by a sentence of the form "Status: realized.", "Status: checked on samples." or "Status: open.". A status sentence may give one status for each part of a compound statement. The three words have the following meaning:
 
 - In this document, a statement is realized when the library implements it as stated, by its construction or by a type check it runs, for every value.
-- In this document, a statement is checked on samples when the library tests it, at the moment a value is declared, on samples that the programmer supplies, or, for the merge of grips, on samples that the library supplies, and throws when a sample breaks it. Such a check shows nothing about values that are not among the samples.
+- In this document, a statement is checked on samples when the library tests it, at the moment a value is declared or when a program calls one of the two checks of section 6, on samples that the programmer supplies, or, for the merge of grips, on samples that the library supplies, and throws or reports when a sample breaks it. Such a check shows nothing about values that are not among the samples.
 - In this document, a statement is open when the library neither implements it nor checks it.
 
-A definition, written in the form "in this document, X names ...", records a choice of words and carries no status.
+A definition, written in the form "in this document, X names ...", records a choice of words and carries no status. A statement about the logic or the mathematics alone, which says nothing about the library, carries no status either.
 
 The intended semantics of the library is a denotational semantics in which a behaviour is a sheaf over intervals of time. Its sources are Schultz and Spivak's *Temporal Type Theory: A Topos-Theoretic Approach to Systems and Behavior* (Birkhäuser, 2019), Goguen's "Sheaf semantics for concurrent interacting objects" (*Mathematical Structures in Computer Science* 2(2), 1992, pp. 159 to 191), and Zardini, Spivak, Censi and Frazzoli's "A Compositional Sheaf-Theoretic Framework for Event-Based Systems" (ACT 2020, EPTCS 333, 2021, pp. 139 to 153). In that semantics a sheaf assigns data to the open sets of the interval domain, or equivalently to the objects of a site whose objects are intervals, with restriction maps and a gluing condition. This document does not state that semantics, and nothing in the library realizes it. The statements below describe the discrete machine that the library runs.
 
 In this document, "the white paper" names Martin Tricaud's working paper on instrumental interaction, cited by section number, for example "white paper §9.1". Where a direction is open, this document cites the section of the white paper that develops it and restates from it only what the library realizes.
 
-## Streams and merges
+## 2. Streams and merges
 
 In this document, a signature names a pair of a type and a commutative monoid on its values, written $(T, ·, e)$. The operation $·$ is associative and commutative, and $e$ is neutral for it. The README calls $·$ the merge.
 
@@ -38,7 +38,7 @@ The calculus proves causality, productivity and the absence of implicit space le
 
 In the library, merges are monoids in `src/monoid.ts`, where `declared` and `violations` test the three laws on samples and the provided monoids are `sum`, `max`, `min`, `or`, `union()`, `vector(n)` and `record(fields)`. A signature is `Signature<T>` in `src/type.ts`, and `signature(type, merge, samples)` tests the monoid laws and the type of the samples and of their merges. The machine is `createMachine` in `src/machine.ts`, whose header comment (lines 1 to 8) states the one-input-per-step rule. The fold is `scan` and the interleaving is `interleave` in `src/signal.ts`; `interleave` combines two changes of one step with the monoid's `concat`. The README's sections "Merges", "The machine" and "Departures from the calculus" describe the same facts in the library's terms.
 
-## Substrates
+## 3. Substrates
 
 In this document, a substrate names a triple $(S, Δ, act)$ in which $S$ is a set of states, $(Δ, ·, e)$ is a monoid of changes, and $act : S × Δ → S$ is a right action of $Δ$ on $S$. An action satisfies two laws, for every $s ∈ S$ and every $a, b ∈ Δ$:
 
@@ -89,7 +89,7 @@ In this document, a constrained substrate names a substrate whose state is sever
 
 In the library, `actionViolations` in `src/substrate.ts` (lines 20 to 36) tests the two action laws on samples. `mergedSubstrate` (lines 50 to 77) calls it and throws when a law fails, and its signature's monoid laws are checked on samples when the signature is built with `signature` in `src/type.ts`; `Signature<T>` is a plain object type, so a signature written by hand is not checked. The grips are the type `Grip<C>` (lines 83 to 87). The hold's transition is `admit` (lines 130 to 144). `heldPort` (lines 151 to 200) carries lists of grips with their senders' names, of type `Signed<C>`, merged by `bag` from `src/monoid.ts` with the order `byName` (line 117), tested on the two samples of `SAMPLE_BAGS`, and pushes an `end` with an instrument's name when that instrument is unbound. `heldSubstrate` (from line 208) folds `act` over the commands `admit` obeys, and `heldPerformer` follows the same protocol for a state owned outside the machine. `constrainedSubstrate` in `src/constrained.ts` builds each value and each group on `heldPort` and `admit`. The README's sections "The action law, and where a constraint goes", "Holding" and "Constraints" describe the same facts.
 
-## Instruments
+## 4. Instruments
 
 In this document, an instrument names a tuple $(A, I, E, a_0, τ)$ in which $A$ is a set of states, $I$ is a set of inputs, $E$ is a set of effects, $a_0 ∈ A$ is the initial state, and
 
@@ -107,7 +107,7 @@ An instrument's effects reach a substrate only through a binding (see Routing), 
 
 In the library, the type `Instrument<I, A, E>` in `src/instrument.ts` (lines 10 to 13) has the fields `initial` and `transfer`, and `transfer(input, attrs)` returns the next state and an `Occurrence<E>`, which is present or absent. `mealy` and `run` in the same file compute the run, and `run` returns the two streams. `pickUp` in `src/substrate.ts` (from line 293) runs an instrument once and binds its effects, addressed by `Addressed<E>`, to every target whose type is compatible with the effect type. `gripType` and `gripListType` in `src/substrate.ts` give the type of one grip and of a list of grips. The README's section "Instruments and substrates" describes the same facts.
 
-## Routing
+## 5. Routing
 
 In this document, a source names a pair of a name and a stream with its signature, together, for some sources, with a current value: the last value the source produced. In this document, a port names a triple of a name, a signature, and a kind, which is either changes or levels. In this document, a level names a source whose signature is $(𝔹, ∨, false)$, where $𝔹$ is the set of the two booleans. These are the README's meanings of the three words.
 
@@ -140,3 +140,67 @@ Polymorphism is structural, as white paper §5.6 states it: an instrument is bou
 In this document, the carrier of a type names its set of values as the structural description of the type gives it, for example "a number" or "a vector of two numbers". A domain, in the README's sense, is the set of numbers a target's value belongs to and how a drag moves through that set, for example the reals modulo 360 or the interval from 0 to 100. The compatibility check at binding compares carriers and not domains: a hue and a length are both numbers, so a binding accepts one where the other is expected. The check does not compare monoids of changes either. White paper §10.2 records that domains are not compared at binding, and white paper §9.1 develops the comparison of monoids of changes and of the topology of the values. Status: comparing domains and monoids at binding is open.
 
 In the library, `source`, `port` and `levelPort` in `src/routing.ts` (lines 19 to 81) build sources and the two kinds of port; a port's kind is its field `join`, `'changes'` or `'levels'`. `createRouter` (lines 166 to 405) holds the routing table. Its `bind` checks `compatible` from `src/type.ts` (lines 79 to 108) and refuses an `already-bound` pair. Its `changes` stream interleaves the sources with the port's merge, and its `levels` stream keeps the last value of each source in `last` and reads `current` when a source begins to feed the port. The counts $a$ and $u$ are the maps `adds` and `suspensions`, and the formula for $B$ is the function `feeds` (lines 230 to 231). The router's `watch` keeps the last value of each level that a rule watches, and its `rule` checks both ports before changing a binding. `pickUp` in `src/substrate.ts` binds an instrument to every compatible target. The README's sections "Types" and "Routing" describe the same facts, and its section "Domains" says that a binding still checks only that a value is a number.
+
+## 6. The lifecycle contract
+
+In this document, held names the atomic proposition that an instrument is picked up, and targeting names the atomic proposition that it affects a target. The word held here concerns the instrument and not the hold of a held substrate. In this document, $AG φ$ is read "on every path of inputs from the current state, $φ$ holds in every state", and $EF φ$ is read "on some path of inputs from the current state, $φ$ holds in some state", as in the temporal logic CTL. The contract is the conjunction of four formulas over the two atoms, which white paper §8.2 states and tags as solid.
+
+The first conjunct is $AG(held → EF ¬held)$: from every reachable state in which the instrument is held, some sequence of inputs leads to a state in which it is not held, so the instrument can always be put down. The second conjunct is $AG(¬held → EF held)$: from every reachable state in which the instrument is not held, some sequence of inputs leads to a state in which it is held, so the instrument can always be picked up again. Status: realized, because the library's pick-up and drop are a binding and an unbinding that always succeed, whatever the instrument's state.
+
+The third conjunct is $AG(held ∧ ¬targeting → EF targeting)$: from every reachable state in which the instrument is held and affects no target, some sequence of inputs leads to a state in which it affects one, so a held instrument can always acquire a target. The fourth conjunct is $AG(held ∧ targeting → EF ¬targeting)$: from every reachable state in which the held instrument affects a target, some sequence of inputs leads to a state in which it affects none, so a held instrument can always release its target. Status: checked on samples for each instrument that a program submits to one of the two checks below; open for every other instrument.
+
+Every conjunct has the form $AG(φ → EF ψ)$, which claims that a state satisfying $ψ$ can be reached from every reachable state satisfying $φ$; it is a claim about the set of continuations of a state, and not about one sequence of states. No formula of the linear-time logic LTL is equivalent to $AG EF p$, which is a standard separation between CTL and LTL, so the contract cannot be stated in LTL (white paper §8.1 and §8.2).
+
+The check of an instrument alone takes a finite set of sample inputs, a depth $d$, and the atom targeting as a predicate on the instrument's states $A$. Let $R_d(a)$ be the set of states reachable from $a$ by at most $d$ sample inputs. The check reports every state $a ∈ R_d(a_0)$ such that no state of $R_d(a)$ satisfies targeting, and every state $a ∈ R_d(a_0)$ such that no state of $R_d(a)$ satisfies $¬targeting$. For an instrument that is held throughout its run, $AG(held ∧ ¬targeting → EF targeting)$ is equivalent to $AG EF targeting$, and the fourth conjunct is equivalent to $AG EF ¬targeting$; an empty report says that these two formulas hold for the sample inputs when both $AG$ and $EF$ are limited to $d$ inputs. A state that needs more than $d$ inputs to reach a target is reported although the conjunct may hold for it, and a state that needs more than $d$ inputs to be reached is not examined. Status: checked on samples.
+
+In this document, a scene names a tuple $(S, s_0, U, W, step)$ of a set of states $S$, a start state $s_0$, a finite set $U$ of the user's events, a finite set $W$ of the world's events, and a function $step : S × (U + W) → S$. A program builds the state of a scene from an instrument and what it acts on. A goal names a triple of a predicate $Q$ on $S$, which says where the goal must be attainable, a predicate $P$ on $S$, which says which states reach it, and a kind, which is possible or forced.
+
+The check of a scene visits every state reachable from $s_0$ by events of $U$ and $W$, up to a limit on the number of states beyond which it throws. For a goal of kind possible, it reports a trap when some reachable state satisfies $Q$ and no sequence of events of $U$ and $W$ leads from it to a state satisfying $P$; an empty report says that $AG(Q → EF P)$ holds on the states the given events reach. Status: checked on samples, where the samples are the given events and the start state.
+
+For a goal of kind forced, let $F$ be the least set of states that contains every state satisfying $P$ and that contains every state $s$ with a user event $u$ such that $s' = step(s, u)$ satisfies $P$, or such that $s' ∈ F$ and $step(s', w) ∈ F$ for every world event $w$. A state of $F$ is one from which the user can reach $P$ whatever the world does after each of the user's events, where the world either leaves the state as it is or applies one of its events. The check reports a trap when some reachable state satisfies $Q$ and is not in $F$. For each trap of either kind, the check gives a shortest sequence of events from $s_0$ to a state that satisfies $Q$ and from which the goal is out of reach. Status: checked on samples, where the samples are the given events and the start state.
+
+White paper §8.4 proposes to state the contract with the strategy quantifier of alternating-time temporal logic (ATL), under which the user can force a phase whatever the other agents do, and tags that section as a proposal. This document does not take that logic as settled, and states only the set $F$ that the check computes.
+
+White paper §8.6 states the alterability of a substrate as $AG EF q$ for each predicate $q$ in a family of predicates on the substrate's states, which can be the states the designer names: from every reachable state, each named state can be reached again. Status: open as a property of the library's substrates; checked on samples for each named state that a program gives as a goal of kind possible to the check of a scene.
+
+In the library, the check of an instrument alone is `lifecycleViolations` in `src/instrument.ts` (from line 74). Its options are `inputs`, `engaged`, which is the predicate targeting, `depth` and `key`, and it returns the states it found under `cannotEngage` and `cannotRelease`; it explores the sample inputs only and shows nothing about other inputs. The check of a scene is `traps` in `src/contract.ts` (from line 32). A scene is a `Contract<S, E>` with the fields `start`, `step`, `user`, `world` and `key`, a goal is a `Goal<S>` with the fields `name`, `when`, `reach` and `by`, the limit is 50,000 states by default, and the result lists the number of states visited and each `Trap<E>` with its `path`. `traps` checks on samples the instrument together with what it acts on, for the events it is given. Pick-up and drop are `pickUp` and the `drop` it returns, in `src/substrate.ts`. The README's sections "Checking the lifecycle", "Checking the contract" and "Validation cases" describe the same checks and the scenes they were run on.
+
+## 7. Composition
+
+This section is written after the series composition of instruments lands.
+
+## 8. Targeting
+
+The README's Targeting section states the correspondence $F$ from the elements a view draws to the points of the plane, its converse, the four operators derived from the two, and the two adjunctions between the image and the upper inverse of each correspondence. This document does not restate them. Status: realized.
+
+In the library, `correspondence` and `converse` in `src/targeting.ts` (lines 71 and 86) derive the four operators from a view's `graph()`. The tests at lines 99 and 138 of `test/targeting.test.ts` check the two adjunctions on samples.
+
+## 9. Correspondence with the library
+
+The following table lists each formal element of this document, the functions and types of the library that realize it, the source file that holds them, and its status.
+
+| Formal element | In the library | Source file | Status |
+|---|---|---|---|
+| Stream of signature $(T, ·, e)$ | `Stream<T>`, `createMachine`, `scan`, `interleave` | `src/machine.ts`, `src/signal.ts` | realized |
+| Merge | `Monoid<T>`, `declared`, `violations`, `signature` | `src/monoid.ts`, `src/type.ts` | checked on samples |
+| Substrate, merged | `mergedSubstrate`, `actionViolations` | `src/substrate.ts` | realized for the fold; checked on samples for the monoid and action laws |
+| Substrate, held | `heldSubstrate`, `heldPerformer` | `src/substrate.ts` | realized |
+| The hold | `admit`, `heldPort`, `Grip<C>`, `Signed<C>` | `src/substrate.ts` | realized; checked on samples for the merge of grips |
+| Instrument | `Instrument<I, A, E>`, `mealy`, `run`, `pickUp` | `src/instrument.ts`, `src/substrate.ts` | realized; open for the purity of the transfer function |
+| Source | `source`, `Source<T>`, `axis` | `src/routing.ts` | realized |
+| Port, changes | `port`, `Port<T>` with `join: 'changes'` | `src/routing.ts` | realized |
+| Port, levels | `levelPort`, `Port<T>` with `join: 'levels'` | `src/routing.ts` | realized |
+| Binding | `bind` of `createRouter`, `compatible`, `bindings()` | `src/routing.ts`, `src/type.ts` | realized; open for comparing domains and monoids |
+| Rule | `rule` of `createRouter`, `RoutingRule`, `rules()` | `src/routing.ts` | realized |
+| Contract check alone | `lifecycleViolations` | `src/instrument.ts` | checked on samples |
+| Contract check in a scene | `traps`, `Contract<S, E>`, `Goal<S>` | `src/contract.ts` | checked on samples |
+
+## 10. Open points
+
+The following points are open, and the library neither realizes nor checks them:
+
+- The semantics of behaviours as sheaves over intervals of time is open; white paper §5.3 develops it, after the three references of section 1.
+- The comparison of domains and of monoids of changes at binding is open, since the current check compares carriers only; white paper §9.3 and §10.2 develop it.
+- Making a field of an element a target, with lenses and their laws, is open; white paper §10.3 lists it.
+- A general composition of instruments, beyond series composition, is open, and so is the contract of a composite; white paper §7.7 states that contract as a conjecture.
+- The case of several users acting on the same substrates is open; the white paper's section "What remains genuinely open", under Checkpoint II, lists it.
