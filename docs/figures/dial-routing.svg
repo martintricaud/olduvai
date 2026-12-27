@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="630" viewBox="0 0 800 630" fill="none" stroke="currentColor" stroke-width="1.5" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13">
+<title>The routing of tweeq-svelte's dial during a drag: the rotary stage in series with Scrub, three state ports, three rules, and the hold of the angle</title>
+<style>svg { color: #111; } @media (prefers-color-scheme: dark) { svg { color: #eee; } } text { fill: currentColor; stroke: none; }</style>
+<g data-denotes="wire">
+<polyline points="0,30 380,30 380,202"/>
+<polyline points="374,194 380,202 386,194"/>
+<text x="8" y="22" font-size="12">keyboard:q (boolean, ∨)</text>
+</g>
+<g data-denotes="wire">
+<line x1="0" y1="110" x2="146" y2="110"/>
+<polyline points="138,104 146,110 138,116"/>
+<text x="8" y="102" font-size="12">keyboard:Shift (boolean, ∨)</text>
+</g>
+<g data-denotes="wire">
+<line x1="0" y1="170" x2="185" y2="170"/>
+<circle cx="185" cy="170" r="2.5"/>
+<text x="46" y="162" font-size="12">dial:held (boolean, ∨)</text>
+</g>
+<g data-denotes="switch">
+<rect x="150" y="90" width="70" height="40" rx="2"/>
+<polyline points="220,98 600,98 600,202"/>
+<polyline points="594,194 600,202 606,194"/>
+<polyline points="220,122 330,122 367,207"/>
+<polyline points="357,203 367,207 367,197"/>
+<line x1="185" y1="170" x2="185" y2="130" stroke-dasharray="4 3"/>
+<text x="226" y="92" font-size="11">off: number:faster</text>
+<text x="226" y="137" font-size="11">on: scrub:snap</text>
+</g>
+<g data-denotes="switch">
+<rect x="110" y="200" width="70" height="40" rx="2"/>
+<line x1="180" y1="212" x2="364" y2="212"/>
+<polyline points="356,206 364,212 356,218"/>
+<line x1="180" y1="232" x2="196" y2="232"/>
+<line x1="145" y1="170" x2="145" y2="200" stroke-dasharray="4 3"/>
+<text x="188" y="206" font-size="11">on: scrub:snap</text>
+<text x="200" y="236" font-size="11">off: nowhere</text>
+</g>
+<g data-denotes="switch">
+<rect x="214" y="270" width="70" height="40" rx="2"/>
+<polyline points="284,278 430,278 430,226 473,226"/>
+<polyline points="465,220 473,226 465,232"/>
+<line x1="284" y1="302" x2="300" y2="302"/>
+<polyline points="40,110 40,255 249,255 249,270" stroke-dasharray="4 3"/>
+<text x="290" y="272" font-size="11">on: scrub:grid</text>
+<text x="304" y="306" font-size="10">off: nowhere</text>
+</g>
+<g data-denotes="join">
+<circle cx="380" cy="220" r="18"/>
+<text x="380" y="225" text-anchor="middle">∨</text>
+<text x="402" y="206" font-size="11">scrub:snap</text>
+</g>
+<g data-denotes="join">
+<circle cx="490" cy="220" r="18"/>
+<text x="490" y="224" text-anchor="middle" font-size="12">min</text>
+<text x="512" y="206" font-size="11">scrub:grid</text>
+</g>
+<g data-denotes="join">
+<circle cx="600" cy="220" r="18"/>
+<text x="600" y="225" text-anchor="middle">∨</text>
+<text x="622" y="206" font-size="11">number:faster</text>
+</g>
+<g data-denotes="wire">
+<line x1="380" y1="238" x2="380" y2="326"/>
+<polyline points="374,318 380,326 386,318"/>
+<text x="386" y="290" font-size="11">(boolean, ∨)</text>
+</g>
+<g data-denotes="wire">
+<line x1="490" y1="238" x2="490" y2="326"/>
+<polyline points="484,318 490,326 496,318"/>
+<text x="496" y="290" font-size="11">(scalar, min)</text>
+</g>
+<g data-denotes="wire">
+<line x1="600" y1="238" x2="600" y2="326"/>
+<polyline points="594,318 600,326 606,318"/>
+<text x="606" y="290" font-size="11">(boolean, ∨)</text>
+</g>
+<g data-denotes="wire">
+<line x1="0" y1="380" x2="96" y2="380"/>
+<polyline points="88,374 96,380 88,386"/>
+<text x="8" y="372" font-size="12">(point)</text>
+</g>
+<g data-denotes="instrument">
+<rect x="100" y="340" width="120" height="80" rx="4"/>
+<text x="160" y="378" text-anchor="middle">rotary</text>
+<text x="160" y="396" text-anchor="middle">(A, τ)</text>
+</g>
+<g data-denotes="port">
+<rect x="96" y="376" width="8" height="8"/>
+<text x="106" y="414" font-size="10">scrub:inputs</text>
+</g>
+<g data-denotes="port">
+<rect x="136" y="336" width="8" height="8"/>
+<text x="140" y="356" text-anchor="middle" font-size="10">in-ring</text>
+</g>
+<g data-denotes="port">
+<rect x="186" y="336" width="8" height="8"/>
+<text x="190" y="356" text-anchor="middle" font-size="10">grid</text>
+</g>
+<g data-denotes="wire">
+<line x1="140" y1="336" x2="140" y2="244"/>
+<polyline points="134,252 140,244 146,252"/>
+<text x="135" y="300" text-anchor="end" font-size="11">(boolean, ∨)</text>
+</g>
+<g data-denotes="wire">
+<polyline points="190,336 190,290 210,290"/>
+<polyline points="202,284 210,290 202,296"/>
+<text x="196" y="328" font-size="11">(scalar, min)</text>
+</g>
+<g data-denotes="wire">
+<line x1="220" y1="380" x2="316" y2="380"/>
+<polyline points="308,374 316,380 308,386"/>
+<text x="268" y="372" text-anchor="middle" font-size="11">(feed list)</text>
+</g>
+<g data-denotes="instrument">
+<rect x="320" y="330" width="320" height="90" rx="4"/>
+<text x="480" y="378" text-anchor="middle">scrub</text>
+<text x="480" y="396" text-anchor="middle">(A, τ)</text>
+</g>
+<g data-denotes="port">
+<rect x="316" y="376" width="8" height="8"/>
+<text x="328" y="412" font-size="10">feed</text>
+</g>
+<g data-denotes="port">
+<rect x="376" y="326" width="8" height="8"/>
+<text x="380" y="347" text-anchor="middle" font-size="10">snap</text>
+</g>
+<g data-denotes="port">
+<rect x="486" y="326" width="8" height="8"/>
+<text x="490" y="347" text-anchor="middle" font-size="10">grid</text>
+</g>
+<g data-denotes="port">
+<rect x="596" y="326" width="8" height="8"/>
+<text x="600" y="347" text-anchor="middle" font-size="10">gain</text>
+</g>
+<g data-denotes="wire">
+<line x1="480" y1="420" x2="480" y2="456"/>
+<polyline points="474,448 480,456 486,448"/>
+<text x="486" y="442" font-size="11">(grip list)</text>
+</g>
+<g data-denotes="admit">
+<rect x="430" y="460" width="100" height="40" rx="2"/>
+<text x="480" y="485" text-anchor="middle" font-size="12">hold: scrub</text>
+</g>
+<g data-denotes="wire">
+<line x1="480" y1="500" x2="480" y2="546"/>
+<polyline points="474,538 480,546 486,538"/>
+<text x="486" y="528" font-size="11">(ℝ → ℝ)</text>
+</g>
+<g data-denotes="port">
+<rect x="476" y="546" width="8" height="8"/>
+<text x="474" y="540" text-anchor="end" font-size="10">number:‹id›</text>
+</g>
+<g data-denotes="substrate">
+<rect x="370" y="550" width="220" height="60" rx="4"/>
+<text x="480" y="576" text-anchor="middle">angle</text>
+<text x="480" y="596" text-anchor="middle">(ℝ/360, End(ℝ))</text>
+</g>
+</svg>

@@ -213,11 +213,11 @@ The figures of this document are wiring diagrams for the systems of sections 2 t
 |---|---|---|---|
 | A box labelled with a name and a pair of the form (S, Δ) | `substrate` | A substrate with the set of states S and the monoid of changes Δ. | Section 3 |
 | A box labelled with a name and a pair of the form (A, τ) | `instrument` | An instrument with the set of states A and the transfer function τ. | Section 4 |
-| A line with an arrowhead, labelled with a signature | `wire` | A stream of changes with its type and its monoid. | Section 2 |
-| The end of a wire on a box, labelled with a port's name | `port` | A port of the system that the box denotes. | Section 5 |
+| A line with an arrowhead, labelled with a signature, or with a type alone when it carries effects or inputs that have no merge | `wire` | A stream with its type, and with its monoid when the label gives one. | Section 2 |
+| An end of a wire on a box, labelled with a port's name | `port` | A port of the system that the box denotes. | Section 5 |
 | A circle labelled with the operation of a monoid, fed by several wires | `merge` | A port of kind changes, whose stream interleaves the streams of the wires under that monoid. | Section 5 |
 | A circle labelled with the monoid of a state port, ∨ for a level port or min for a port of numbers under the minimum, fed by several wires | `join` | A port of kind states, whose value is the join, under that monoid, of the last values of the wires. | Section 5 |
-| A box with two output positions and a dashed control wire from the wire of a level | `switch` | A rule, whose two positions are the two ports that the rule names. A rule is drawn as a box because it is a system with a state, the last value of its level, and the router keeps that value. | Section 5 |
+| A box with two output positions labelled on and off, and a dashed control wire from the wire of a level | `switch` | A rule. The position labelled on goes to the port that the rule adds. The position labelled off goes to the port that the rule suspends, or is unconnected and labelled nowhere for a rule without a second port. A rule is drawn as a box because it is a system with a state, the last value of its level, and the router keeps that value. | Section 5 |
 | A box labelled with the holder's name, in front of a port | `admit` | The hold of a held substrate. The hold is drawn as a box because it is a system with a state, the holder's name, and the hold is built as a Mealy machine with that state. | Section 3 |
 | A rectangle labelled with the values of held and targeting | `state` | A state of the structure over which the contract is stated. | Section 6 |
 | An arrow between two such rectangles, labelled with an input | `input` | A transition by that input. | Section 6 |
@@ -228,6 +228,18 @@ In this document, a figure that contains boxes and wires denotes the system obta
 Figure 2 draws the situation of the README's machine example, with the two hands drawn as instruments. Read with the table, it denotes two instruments, each with an input port named movement that receives the pointer's movement, of signature (vector(2), +), as an input of the whole figure, and whose streams of effects, of signature (scalar, +), feed one port of kind changes merged by addition, and that port is the port named changes of the merged substrate total, whose set of states is ℝ and whose monoid of changes is (ℝ, +).
 
 ![Figure 2: two instruments, left hand and right hand, each fed with a movement of signature (vector(2), +), whose changes of signature (scalar, +) are merged by addition and feed the port changes of the merged substrate total.](figures/merged-under-two-hands.svg)
+
+Figure 3 draws the routing of the dial of tweeq-svelte 0.3.0 during a drag on the dial, as `src/lib/host.ts` of that package declares it. Read with the table, it shows the following routing table and rules:
+
+- The source keyboard:q is bound to the level port scrub:snap.
+- The source keyboard:Shift is bound to the level port number:faster.
+- While dial:held is on, keyboard:Shift feeds scrub:snap instead of number:faster.
+- While dial:held is on, dial:in-ring feeds scrub:snap.
+- While keyboard:Shift is on, dial:grid feeds the state port scrub:grid, whose monoid is the minimum.
+
+It also shows the series composition of the rotary stage with Scrub, the two sources dial:in-ring and dial:grid that the host computes from the stage's state, and Scrub's grips entering the hold of the angle, held by scrub. The figure draws three paths more directly than the code runs them. The values of scrub:snap and scrub:grid reach Scrub through the composite's one input, and the rotary stage passes them on unchanged. The value of number:faster reaches Scrub as a gain that the host computes from the levels, and that gain is 1 during a drag on a dial. The pointer enters the stage as a position that the host pushes on a channel, and a position has no merge, so its wire carries a type alone.
+
+![Figure 3: the routing of the dial during a drag. The pointer enters the rotary stage, which feeds Scrub in series; keyboard:q is bound to scrub:snap; three switches give the three rules; Scrub's grips go through the hold of scrub to the angle.](figures/dial-routing.svg)
 
 ## 10. Correspondence with the library
 
