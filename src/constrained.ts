@@ -37,7 +37,15 @@ export const changesType = <V>(ids: readonly string[]): Type<Changes<V>> =>
       Object.entries(value).every(([id, change]) => ids.includes(id) && typeof change === 'function'),
   );
 
-type Hold<V> = { readonly by: string; readonly targets: Values<V> };
+type Hold<V> = {
+  readonly by: string;
+  readonly targets: Values<V>;
+  /**
+   * The values the hold has: those of the value or group held that no other hold had when it began.
+   * Absent on a hold written by hand, which has them all.
+   */
+  readonly ids?: readonly string[];
+};
 
 export type ConstrainedState<V = number> = {
   readonly values: Values<V>;
@@ -63,6 +71,13 @@ export type Relations = {
   readonly types?: Readonly<Record<string, Type<any>>>;
   /** How far a hand may get from the value or group it holds before it loses it. Never, unless given. Numbers only. */
   readonly grip?: (held: string) => number;
+  /**
+   * How far what a hand asks may get from what it holds. Beyond it, what the hand asks follows what it
+   * holds, value by value, so a hand that comes back from a limit moves the value after `slack` and not
+   * after the whole way back. Infinity, unless given: what the hand asks is then never changed, and the
+   * same position of the hand always gives the same value. It is read at each move.
+   */
+  readonly slack?: (held: string) => number;
 };
 
 export type ConstrainedEvent<V = number> =
@@ -196,6 +211,28 @@ const solve = <V>(
   };
 };
 
+/** The values a hold has. */
+const idsOf = (relations: Relations, on: string, hold: Hold<any>): readonly string[] => hold.ids ?? relations.groups?.[on] ?? [on];
+
+/**
+ * Pulls what the hand on `on` asks back to within the slack of what it holds, value by value. The gap
+ * is then measured again, over every hold.
+ */
+const follow = <V>(relations: Relations, state: ConstrainedState<V>, on: string): ConstrainedState<V> => {
+  const slack = relations.slack?.(on) ?? Infinity;
+  const hold = state.holds[on];
+  if (slack === Infinity || hold === undefined) return state;
+  const targets = Object.fromEntries(
+    Object.entries(hold.targets).map(([id, asked]) => [id, relations.allowed[id].around(state.values[id], slack).nearest(asked).value]),
+  );
+  const holds = { ...state.holds, [on]: { ...hold, targets } };
+  const gap = Object.values(holds).reduce(
+    (most, each) => Object.entries(each.targets).reduce((m, [id, asked]) => Math.max(m, relations.allowed[id].distance(state.values[id], asked)), most),
+    0,
+  );
+  return { ...state, holds, gap };
+};
+
 /**
  * What one event does. Beginning and ending a hold never call the solver: relations without a solution
  * can refuse a movement, but they cannot keep a value in the hand.
@@ -236,16 +273,27 @@ export const reactConstrained = <V = number>(
       const { on, signed } = event;
       const before = state.holds[on];
       const { holder, obeyed } = admit(before?.by, signed);
+      // A value is in one hold at most: a hold on a group does not have the values another hold has.
+      const elsewhere = new Set(Object.entries(state.holds).flatMap(([key, hold]) => (key === on ? [] : idsOf(relations, key, hold))));
+      const free = (relations.groups?.[on] ?? [on]).filter((id) => !elsewhere.has(id));
       if (!obeyed.present) {
         if (holder === before?.by) return quiet;
-        const holds = holder === undefined ? without(state.holds, [on]) : { ...state.holds, [on]: { by: holder, targets: {} } };
+        // A `begin` that finds every value held elsewhere takes nothing, as a `begin` on a held value does.
+        if (holder !== undefined && free.length === 0) return quiet;
+        const holds =
+          holder === undefined ? without(state.holds, [on]) : { ...state.holds, [on]: { by: holder, targets: {}, ids: free } };
         return { ...quiet, holds, rest: state.values };
       }
-      const wanted = Object.entries(obeyed.value).map(([id, change]) => [id, change(before?.targets[id] ?? state.values[id])]);
-      const hold = { by: signed.by, targets: { ...before?.targets, ...Object.fromEntries(wanted) } };
+      const mine = new Set(before === undefined ? free : idsOf(relations, on, before));
+      const wanted = Object.entries(obeyed.value)
+        .filter(([id]) => mine.has(id))
+        .map(([id, change]) => [id, change(before?.targets[id] ?? state.values[id])]);
+      if (wanted.length === 0 && before === undefined) return quiet;
+      const hold = { ...before, by: signed.by, targets: { ...before?.targets, ...Object.fromEntries(wanted) } };
       const next = take(state.rest, state.links, { ...state.holds, [on]: hold });
       const refusing = next.refused === undefined ? next : { ...next, holds: { ...state.holds, [on]: hold } };
-      return holder === undefined ? { ...refusing, rest: refusing.values, holds: without(refusing.holds, [on]) } : refusing;
+      if (holder === undefined) return { ...refusing, rest: refusing.values, holds: without(refusing.holds, [on]) };
+      return next.refused === undefined ? follow(relations, refusing, on) : refusing;
     }
   }
 };

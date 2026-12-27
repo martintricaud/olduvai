@@ -379,6 +379,22 @@ A value is a number with a `Range` or a `Cyclic` set, or anything for which an `
 
 A link is a set of rules that can be added and removed while the program runs, and that can break. `strength` is the distance between a hand and what it holds beyond which the link gives way. The weakest link that causes the distance breaks; between equal ones, the furthest from the hand. `grip` gives the same limit to the hold itself: whether a hand loses the value or a link breaks depends only on which is weaker. A hold on a group is measured over all its numbers, so for a position it is a distance on screen. A grip that can break holds numbers only.
 
+### Holds
+
+A value is in one hold at most. A hold on a group has the values of the group that no other hold had when it began, and keeps exactly those until it ends: a value that another hand releases in the meantime does not join it. A `begin` that finds every value held elsewhere takes nothing. Without this, a value held alone could still be moved through a group that contains it.
+
+This is what makes one instrument on a group the same thing as one instrument per value. `test/hold.test.ts` checks it as a law: n `displaceValues` on n values and one `displaceValues` on their group, fed by the same pointer, give every value the same number after every move, under rules and limits, with aborts, and while another hand holds one of the values. The group settles the rules once per move, the n instruments n times.
+
+`slack` says how far what a hand asks may get from what it holds. It is a function of the name held, read at each move, so a program can change it while it runs.
+
+| `slack` | At a limit | On the way back |
+| --- | --- | --- |
+| Infinity (when absent) | What the hand asks keeps growing; `gap()` gives the distance | Nothing moves until the hand is back where the value stopped. The same position of the hand always gives the same value, so going back to the start undoes the move |
+| 0 | What the hand asks stays on the value | The value moves at once. The hand has slid on what it holds |
+| d | What the hand asks stops d beyond the value | The value moves after d |
+
+The limit can be a value's own allowed set or the effect of a rule on another value, which a chart that clamps cannot express. Each value follows on its own: a group that followed as a whole would break the law above.
+
 Beginning and ending a hold never call the solver. Relations without a solution can refuse a movement, and `refused()` says why, but they cannot keep a value in the hand.
 
 `put(values)` asks for values from outside, as a hand that lets go at once: the rules hold afterwards.
