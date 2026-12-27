@@ -149,6 +149,10 @@ The first conjunct is $AG(held → EF ¬held)$: from every reachable state in wh
 
 The third conjunct is $AG(held ∧ ¬targeting → EF targeting)$: from every reachable state in which the instrument is held and affects no target, some sequence of inputs leads to a state in which it affects one, so a held instrument can always acquire a target. The fourth conjunct is $AG(held ∧ targeting → EF ¬targeting)$: from every reachable state in which the held instrument affects a target, some sequence of inputs leads to a state in which it affects none, so a held instrument can always release its target. Status: checked on samples for each instrument that a program submits to one of the two checks below; open for every other instrument.
 
+Figure 1 draws the states of the contract in the notation of section 9. It shows the three states that an instrument can reach, the four inputs that move between them, and, under the states, the set of states that each conjunct requires to be reachable. The state in which the instrument is not held and affects a target is not drawn, because an instrument affects a target only through the bindings that its pick-up makes and its drop undoes.
+
+![Figure 1: the states of an instrument's lifecycle over the atoms held and targeting, the inputs pick-up, drop, target and release, and the goals of the four conjuncts.](figures/lifecycle.svg)
+
 Every conjunct has the form $AG(φ → EF ψ)$, which claims that a state satisfying $ψ$ can be reached from every reachable state satisfying $φ$; it is a claim about the set of continuations of a state, and not about one sequence of states. No formula of the linear-time logic LTL is equivalent to $AG EF p$, which is a standard separation between CTL and LTL, so the contract cannot be stated in LTL (white paper §8.1 and §8.2).
 
 The check of an instrument alone takes a finite set of sample inputs, a depth $d$, and the atom targeting as a predicate on the instrument's states $A$. Let $R_d(a)$ be the set of states reachable from $a$ by at most $d$ sample inputs. The check reports every state $a ∈ R_d(a_0)$ such that no state of $R_d(a)$ satisfies targeting, and every state $a ∈ R_d(a_0)$ such that no state of $R_d(a)$ satisfies $¬targeting$. For an instrument that is held throughout its run, $AG(held ∧ ¬targeting → EF targeting)$ is equivalent to $AG EF targeting$, and the fourth conjunct is equivalent to $AG EF ¬targeting$; an empty report says that these two formulas hold for the sample inputs when both $AG$ and $EF$ are limited to $d$ inputs. A state that needs more than $d$ inputs to reach a target is reported although the conjunct may hold for it, and a state that needs more than $d$ inputs to be reached is not examined. Status: checked on samples.
@@ -175,7 +179,31 @@ The README's Targeting section states the correspondence $F$ from the elements a
 
 In the library, `correspondence` and `converse` in `src/targeting.ts` (lines 71 and 86) derive the four operators from a view's `graph()`. The tests at lines 99 and 138 of `test/targeting.test.ts` check the two adjunctions on samples.
 
-## 9. Correspondence with the library
+## 9. Notation
+
+The figures of this document are wiring diagrams for the systems of sections 2 to 5, and a state graph for the contract of section 6. The following table fixes what each kind of mark denotes. The column "Value" gives the value of the `data-denotes` attribute that the group of the mark carries in the SVG source of a figure.
+
+| Mark | Value | Denotes | Defined in |
+|---|---|---|---|
+| A box labelled with a name and a pair of the form (S, Δ) | `substrate` | A substrate with the set of states S and the monoid of changes Δ. | Section 3 |
+| A box labelled with a name and a pair of the form (A, τ) | `instrument` | An instrument with the set of states A and the transfer function τ. | Section 4 |
+| A line with an arrowhead, labelled with a signature | `wire` | A stream of changes with its type and its monoid. | Section 2 |
+| The end of a wire on a box, labelled with a port's name | `port` | A port of the system that the box denotes. | Section 5 |
+| A circle labelled with the operation of a monoid, fed by several wires | `merge` | A port of kind changes, whose stream interleaves the streams of the wires under that monoid. | Section 5 |
+| A circle labelled ∨, fed by several wires | `join` | A port of kind levels, whose value is the join of the last values of the wires. | Section 5 |
+| A box with two output positions and a dashed control wire from the wire of a level | `switch` | A rule, whose two positions are the two ports that the rule names. A rule is drawn as a box because it is a system with a state, the last value of its level, and the router keeps that value. | Section 5 |
+| A box labelled with the holder's name, in front of a port | `admit` | The hold of a held substrate. The hold is drawn as a box because it is a system with a state, the holder's name, and the hold is built as a Mealy machine with that state. | Section 3 |
+| A rectangle labelled with the values of held and targeting | `state` | A state of the structure over which the contract is stated. | Section 6 |
+| An arrow between two such rectangles, labelled with an input | `input` | A transition by that input. | Section 6 |
+| A bracket under rectangles, labelled with a formula of the form EF ψ | `goal` | The set of states that satisfy ψ, which one conjunct of the contract requires to be reachable. | Section 6 |
+
+In this document, a figure that contains boxes and wires denotes the system obtained by composing its boxes along its wires, in the sense of the wiring diagrams of David Jaz Myers' *Categorical Systems Theory* and of Patterson, Spivak and Vagner, "Wiring diagrams as normal forms for computing in symmetric monoidal categories" (ACT 2020, EPTCS 333). A state graph denotes a Kripke structure over the two atoms held and targeting, whose transitions carry the inputs that label the arrows. Every group element of a figure carries `data-denotes` with one of the values of the table, so that no mark is without a denotation.
+
+Figure 2 draws the situation of the README's machine example, with the two hands drawn as instruments. Read with the table, it denotes two instruments whose streams of effects, of signature (scalar, +), feed one port of kind changes merged by addition, and that port is the port named changes of the merged substrate total, whose set of states is ℝ and whose monoid of changes is (ℝ, +).
+
+![Figure 2: two instruments, left hand and right hand, whose changes of signature (scalar, +) are merged by addition and feed the port changes of the merged substrate total.](figures/merged-under-two-hands.svg)
+
+## 10. Correspondence with the library
 
 The following table lists each formal element of this document, the functions and types of the library that realize it, the source file that holds them, and its status.
 
@@ -195,7 +223,7 @@ The following table lists each formal element of this document, the functions an
 | Contract check alone | `lifecycleViolations` | `src/instrument.ts` | checked on samples |
 | Contract check in a scene | `traps`, `Contract<S, E>`, `Goal<S>` | `src/contract.ts` | checked on samples |
 
-## 10. Open points
+## 11. Open points
 
 The following points are open, and the library neither realizes nor checks them:
 
