@@ -6,7 +6,7 @@ import { bag, equalValues } from './monoid';
 import type { Monoid } from './monoid';
 import { port } from './routing';
 import type { BindVerdict, Bindable, Router } from './routing';
-import { filter, from, interleave, map, refine, scan } from './signal';
+import { filter, filterMap, from, interleave, map, refine, scan } from './signal';
 import { compatible, opaqueType, signature } from './type';
 import type { Signature, Type } from './type';
 
@@ -278,6 +278,89 @@ export const heldPerformer = <C>(
       stop();
       close();
     },
+  };
+};
+
+/**
+ * A held target for a state owned elsewhere, held as a fold between `begin` and `end`. When a hold
+ * begins, its value is read from the owner; each command the holder sends acts on that value, and the
+ * result is written to the owner in the same step. The owner may project what it stores, for example
+ * wrap an angle or round to a step: the hold keeps the value reached, so the next command acts on it
+ * and the projection stays outside the action. A `once` with nobody holding acts on the owner's value
+ * read at that moment, and is written and not kept. The hold forgets its value when it ends.
+ */
+export const heldFold = <S, C>(
+  m: Machine,
+  router: Router,
+  name: string,
+  command: Type<C>,
+  owner: { readonly read: () => S; readonly write: (state: S) => void; readonly act: (state: S, command: C) => S },
+) => {
+  const { target, grips, close } = heldPort(m, router, name, command);
+
+  type Change = { readonly from: S; readonly to: S };
+  type Held = { readonly holder: string; readonly value: S };
+  type Turn = { readonly held: Held | undefined; readonly changes: readonly Change[] };
+
+  const obey = (turn: Turn, signed: Signed<C>): Turn => {
+    const { holder, obeyed } = admit(turn.held?.holder, signed);
+    if (holder === undefined) {
+      // Nobody holds afterwards: a hold that ends forgets its value, and a `once` acts on the owner's value.
+      if (!obeyed.present) return { held: undefined, changes: turn.changes };
+      const from = owner.read();
+      const to = owner.act(from, obeyed.value);
+      owner.write(to);
+      return { held: undefined, changes: [...turn.changes, { from, to }] };
+    }
+    const from = turn.held === undefined ? owner.read() : turn.held.value;
+    if (!obeyed.present) return { held: { holder, value: from }, changes: turn.changes };
+    const to = owner.act(from, obeyed.value);
+    owner.write(to);
+    return { held: { holder, value: to }, changes: [...turn.changes, { from, to }] };
+  };
+  // Each step starts with no change, and keeps the hold.
+  const obeyAll = (turn: Turn, arrived: readonly Signed<C>[]): Turn =>
+    arrived.reduce(obey, { held: turn.held, changes: [] });
+
+  let latest: Turn = { held: undefined, changes: [] };
+  // The fold reads and writes the owner, so it must run once per step whatever the number of consumers.
+  // A delayed step runs once and gives every consumer the same cell, so every consumer follows the one
+  // chain of steps that starts at `ahead`.
+  const turns = (turn: Turn, arrived: Stream<readonly Signed<C>[]>): Stream<Turn> =>
+    m.delay(arrived.clock, () => {
+      const cell = m.adv(arrived);
+      const next = cell.head.present ? obeyAll(turn, cell.head.value) : turn;
+      const tail = turns(next, cell.tail);
+      latest = next;
+      ahead = tail;
+      return { head: cell.head.present ? present(next) : ABSENT, tail };
+    });
+  let ahead: Stream<Turn> = turns(latest, grips());
+  const stop = m.output(ahead, () => undefined);
+
+  // The changes of one step, as one change: from the value before the first command to the value after the last.
+  const joined = (turn: Turn): Occurrence<Change> => {
+    const first = turn.changes[0];
+    const last = turn.changes[turn.changes.length - 1];
+    return first === undefined || last === undefined ? ABSENT : present({ from: first.from, to: last.to });
+  };
+
+  return {
+    ...target,
+    /** Stops the target and frees its name. */
+    dispose: (): void => {
+      stop();
+      close();
+    },
+    /** The hold's value during a hold, and the owner's value otherwise. */
+    current: (): S => (latest.held === undefined ? owner.read() : latest.held.value),
+    /** The name of the instrument that holds the target, if one does. */
+    holder: (): string | undefined => latest.held?.holder,
+    /**
+     * Builds the stream of the changes that follow: one for each step that obeys a command, in that step,
+     * from the value the command acted on to the value it gave.
+     */
+    changes: (): Stream<Change> => filterMap(m, joined, ahead),
   };
 };
 

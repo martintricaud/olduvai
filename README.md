@@ -173,7 +173,7 @@ A **substrate** accepts effects through a port of one of two kinds.
 | What it takes | Changes with a commutative merge | Commands of any type, including a function from state to state |
 | Who may act | Several instruments at once | One instrument at a time, between its `begin` and its `end` |
 | What makes the result defined | Every arrival order gives the same state | The hold excludes a second instrument |
-| Built with | `mergedSubstrate` | `heldSubstrate`, or `heldPerformer` for a state the machine does not hold |
+| Built with | `mergedSubstrate` | `heldSubstrate`, `heldPerformer` or `heldFold` (see Holding) |
 
 ### The action law, and where a constraint goes
 
@@ -188,7 +188,13 @@ An instrument sends a held substrate one of four grips: `begin`, `apply` with a 
 - `end` from the holder frees the hold. Unbinding the holder also frees it: an instrument that is dropped, or that leaves the substrate, does not keep it.
 - `once` is a single command with no gesture around it. It is obeyed while nobody else holds.
 
-`heldSubstrate` keeps the state in the machine, as the fold of the commands it obeyed. `heldPerformer` is for a state owned elsewhere and mutated in place, such as an application's document: it follows the same protocol and calls a function exactly once for each command it obeys. A fold with a side effect would run that effect once per consumer of the substrate's states.
+A held target comes in three forms, which all follow this protocol:
+
+- `heldSubstrate` keeps the state in the machine, as the fold of the commands it obeyed.
+- `heldPerformer` is for a state owned elsewhere and mutated in place, such as an application's document. It calls a function exactly once for each command it obeys. A fold with a side effect would run that effect once per consumer of the substrate's states.
+- `heldFold` is for a state owned elsewhere whose fold the hold keeps between `begin` and `end`.
+
+`heldFold(machine, router, name, commandType, { read, write, act })` should be used when the owner projects what it stores, for example an angle that wraps into one turn or a number rounded to its step. Commands must then act on the value the gesture has reached, not on what the owner stored: on a number stepped by 0.5, five commands of +0.1 from 5 must reach 5.5, while each +0.1 added to the stored 5 would be rounded back to 5. At `begin`, the hold's value is set to `read()`. At each `apply`, the value becomes `act(value, command)`, and `write(value)` is called once, in the same step; the owner projects the value it receives, and the hold keeps the unprojected one. A `once` with nobody holding acts on `read()` at that moment, and the result is written and not kept. At `end`, or when the holder is unbound, the value is forgotten, and the next `begin` reads the owner again. `current()` gives the hold's value during a hold and `read()` otherwise. `changes()` builds a stream that gives `{ from, to }` for each step that obeys a command, in the hold's terms, so that an application can sum the changes of a gesture, for example to draw the turns of a dial, without keeping a copy of the value. The owner is read and written once per step, whatever the number of consumers of `changes()`.
 
 A refused `begin` produces nothing on the port. An instrument learns of it only if its environment feeds the substrate's `holder()` back to it as an input. An instrument sends at most one grip per step, or one list of grips per step, whose type is `gripListType(command)`. The grips of a list are obeyed in their order: this is how an instrument applies a last command and ends its hold in the same step.
 

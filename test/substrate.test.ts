@@ -4,7 +4,7 @@ import { ABSENT, createMachine, present } from '../src/machine';
 import { sum } from '../src/monoid';
 import { createRouter, source } from '../src/routing';
 import { from, map } from '../src/signal';
-import { actionViolations, gripType, heldPerformer, heldSubstrate, mergedSubstrate, pickUp } from '../src/substrate';
+import { actionViolations, gripType, heldFold, heldPerformer, heldSubstrate, mergedSubstrate, pickUp } from '../src/substrate';
 import type { Addressed, Grip } from '../src/substrate';
 import { opaqueType, scalarType, signature } from '../src/type';
 
@@ -285,6 +285,174 @@ describe('a held performer', () => {
       ok: false,
       reason: 'type-mismatch',
     });
+  });
+});
+
+describe('heldFold', () => {
+  type Endo = (n: number) => number;
+  const add = (amount: number): Endo => (n) => n + amount;
+
+  /** A number owned outside the machine whose `write` rounds to the nearest 0.5, and two instruments' channels. */
+  const valueSetup = (stored: number) => {
+    const m = createMachine();
+    const ENDO = opaqueType('endo of scalar', (value): value is Endo => typeof value === 'function');
+    const owner = {
+      stored,
+      written: [] as number[],
+      read: (): number => owner.stored,
+      write: (n: number): void => {
+        owner.stored = Math.round(n * 2) / 2;
+        owner.written.push(owner.stored);
+      },
+      act: (n: number, f: Endo): number => f(n),
+    };
+    const value = heldFold(m, createRouter(m), 'value', ENDO, owner);
+    const grips = gripType(ENDO);
+    const hands = { a: m.pushChannel<Grip<Endo>>('a'), b: m.pushChannel<Grip<Endo>>('b') };
+    const bind = (name: 'a' | 'b') => value.accept({ name, type: grips, stream: () => from(m, hands[name]) });
+    const apply = (amount: number): Grip<Endo> => ({ kind: 'apply', command: add(amount) });
+    const once = (amount: number): Grip<Endo> => ({ kind: 'once', command: add(amount) });
+    return { m, value, owner, grips, hands, bind, apply, once };
+  };
+
+  it('reads the owner at begin, folds each command on the value reached, and writes the owner once per command', () => {
+    const { value, owner, hands, bind, apply } = valueSetup(5);
+    bind('a');
+
+    hands.a.push(BEGIN);
+    expect(value.current()).toBe(5);
+    expect(owner.written).toEqual([]);
+
+    hands.a.push(apply(0.3));
+    expect(value.current()).toBeCloseTo(5.3);
+    expect(owner.written).toEqual([5.5]);
+
+    // The second command acts on 5.3, not on the 5.5 the owner stored: 5.6 is written as 5.5.
+    hands.a.push(apply(0.3));
+    expect(value.current()).toBeCloseTo(5.6);
+    expect(owner.written).toEqual([5.5, 5.5]);
+
+    hands.a.push(apply(0.3));
+    expect(value.current()).toBeCloseTo(5.9);
+    expect(owner.written).toEqual([5.5, 5.5, 6]);
+  });
+
+  it('forgets the value when the hold ends, and reads the owner again at the next begin', () => {
+    const { value, owner, hands, bind, apply } = valueSetup(5);
+    bind('a');
+    hands.a.push(BEGIN);
+    hands.a.push(apply(0.3));
+    hands.a.push(apply(0.3));
+    hands.a.push(apply(0.3));
+
+    hands.a.push(END);
+    expect(value.holder()).toBeUndefined();
+    expect(value.current()).toBe(6);
+
+    hands.a.push(BEGIN);
+    expect(value.current()).toBe(6);
+    hands.a.push(apply(0.3));
+    expect(value.current()).toBeCloseTo(6.3);
+    expect(owner.stored).toBe(6.5);
+  });
+
+  it('applies a once with nobody holding to the value read from the owner, and does not keep it', () => {
+    const { value, owner, hands, bind, once } = valueSetup(5);
+    bind('a');
+
+    hands.a.push(once(0.3));
+    expect(owner.written).toEqual([5.5]);
+    expect(value.current()).toBe(5.5);
+
+    // The second once acts on the stored 5.5: 5.8 is written as 6.
+    hands.a.push(once(0.3));
+    expect(owner.written).toEqual([5.5, 6]);
+    expect(value.holder()).toBeUndefined();
+  });
+
+  it('refuses a once and an apply from an instrument that does not hold, and writes nothing', () => {
+    const { value, owner, hands, bind, apply, once } = valueSetup(5);
+    bind('a');
+    bind('b');
+
+    hands.b.push(BEGIN);
+    hands.a.push(once(0.3));
+    hands.a.push(BEGIN);
+    hands.a.push(apply(0.3));
+
+    expect(owner.written).toEqual([]);
+    expect(value.holder()).toBe('b');
+    expect(value.current()).toBe(5);
+  });
+
+  it('reports one change per command obeyed, in the fold terms, in the step that obeys it', () => {
+    const { m, value, hands, bind, apply, once } = valueSetup(5);
+    bind('a');
+    const changes: { from: number; to: number }[] = [];
+    m.output(value.changes(), (change) => changes.push(change));
+
+    hands.a.push(BEGIN);
+    expect(changes).toEqual([]);
+    hands.a.push(apply(0.3));
+    expect(changes).toHaveLength(1);
+    hands.a.push(apply(0.3));
+    hands.a.push(END);
+    hands.a.push(once(0.3));
+
+    const rounded = changes.map(({ from, to }) => [Math.round(from * 10) / 10, Math.round(to * 10) / 10]);
+    expect(rounded).toEqual([
+      [5, 5.3],
+      [5.3, 5.6],
+      [5.5, 5.8],
+    ]);
+  });
+
+  it('reads and writes the owner once per step whatever the number of consumers of its changes', () => {
+    const { m, value, owner, hands, bind, apply } = valueSetup(5);
+    bind('a');
+    const first: number[] = [];
+    const second: number[] = [];
+    m.output(value.changes(), ({ to }) => first.push(to));
+    hands.a.push(BEGIN);
+    m.output(value.changes(), ({ to }) => second.push(to));
+
+    hands.a.push(apply(0.3));
+    hands.a.push(apply(0.3));
+
+    expect(owner.written).toEqual([5.5, 5.5]);
+    expect(first).toEqual(second);
+    expect(first).toHaveLength(2);
+  });
+
+  it('reads the owner at a begin after a once of another instrument in the same step', () => {
+    const { m, value, owner, grips } = valueSetup(5);
+    const shared = m.pushChannel<number>('shared');
+    const sent: Record<'a' | 'b', Grip<Endo>> = { a: { kind: 'once', command: add(0.3) }, b: BEGIN };
+    for (const name of ['a', 'b'] as const)
+      value.accept({ name, type: grips, stream: () => map(m, (): Grip<Endo> => sent[name], from(m, shared)) });
+
+    shared.push(0);
+
+    expect(owner.written).toEqual([5.5]);
+    expect(value.holder()).toBe('b');
+    expect(value.current()).toBe(5.5);
+  });
+
+  it('frees the hold and forgets the value when the holder is unbound', () => {
+    const { value, owner, hands, bind, apply } = valueSetup(5);
+    const a = bind('a');
+    bind('b');
+    hands.a.push(BEGIN);
+    hands.a.push(apply(0.3));
+
+    if (a.ok) a.unbind();
+    expect(value.holder()).toBeUndefined();
+    expect(value.current()).toBe(5.5);
+
+    hands.b.push(BEGIN);
+    hands.b.push(apply(0.3));
+    expect(value.current()).toBeCloseTo(5.8);
+    expect(owner.stored).toBe(6);
   });
 });
 
